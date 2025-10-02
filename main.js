@@ -35,14 +35,17 @@ const CONFIG = {
         height: 2,
         radialSegments: 96,  // Mayor número = superficie más suave (aumentado para bordes suaves)
         heightSegments: 1,
-        openEnded: false
+        openEnded: false,
+        // Posición inicial del cilindro (posición 7 en escala 1-10)
+        // Escala 1-10 mapeada a coordenadas: 1=-4.8, 2=-3.6, 3=-2.4, 4=-1.2, 5=0, 6=1.2, 7=2.4, 8=3.6, 9=4.8, 10=6.0
+        initialPosition: { x: 2.4, y: 0, z: 0 }  // Posición 7 exacta
     },
     
     // Animación basada en scroll
     animation: {
-        rotationRange: -Math.PI * 4,  // Rotación total en radianes (negativo = sentido contrario)
-        translateAmount: 4,           // Desplazamiento horizontal
-        smoothingFactor: 0.1,         // Factor de suavizado (lerp): menor = más suave
+        rotationRange: -Math.PI * 2,  // Rotación total en radianes (negativo = sentido contrario)
+        translateAmount: 4.8,         // Desplazamiento horizontal total (de pos 7 a pos 3 = 4.8 unidades)
+        smoothingFactor: 0.09,        // Factor de suavizado (lerp): menor = más suave
         autoRotateSpeed: 0.001        // Velocidad de auto-rotación cuando está habilitada
     },
     
@@ -202,6 +205,13 @@ function createCylinder() {
             cylinderMesh = new THREE.Mesh(geometry, material);
             cylinderMesh.rotation.y = Math.PI;  // Orientación inicial
             
+            // Establecer posición inicial
+            cylinderMesh.position.set(
+                CONFIG.cylinder.initialPosition.x,
+                CONFIG.cylinder.initialPosition.y,
+                CONFIG.cylinder.initialPosition.z
+            );
+            
             // Activar smooth shading para bordes suaves
             geometry.computeVertexNormals();
             
@@ -219,6 +229,13 @@ function createCylinder() {
                 roughness: 0.5
             });
             cylinderMesh = new THREE.Mesh(geometry, fallbackMaterial);
+            
+            // Establecer posición inicial
+            cylinderMesh.position.set(
+                CONFIG.cylinder.initialPosition.x,
+                CONFIG.cylinder.initialPosition.y,
+                CONFIG.cylinder.initialPosition.z
+            );
             
             // Activar smooth shading para bordes suaves
             geometry.computeVertexNormals();
@@ -368,29 +385,24 @@ function updateScrollAnimation() {
     // Calcular rotación target
     targetRotation = easedProgress * CONFIG.animation.rotationRange;
     
-    // Calcular desplazamiento responsive basado en ancho de pantalla
+    // Detectar tipo de dispositivo para ajustes responsive
     const isMobile = window.innerWidth < 768;
     const isTablet = window.innerWidth >= 768 && window.innerWidth < 1024;
     
-    let responsiveTranslate;
-    if (isMobile) {
-        // Mobile: desplazamiento reducido (50% del valor base)
-        responsiveTranslate = CONFIG.animation.translateAmount * 0.5;
-    } else if (isTablet) {
-        // Tablet: desplazamiento medio (75% del valor base)
-        responsiveTranslate = CONFIG.animation.translateAmount * 0.75;
-    } else {
-        // Desktop: desplazamiento completo (100%)
-        responsiveTranslate = CONFIG.animation.translateAmount;
-    }
+    // Calcular posiciones basadas en escala 1-10 del ancho de pantalla
+    // MAPEO: 1=-4.8, 2=-3.6, 3=-2.4, 4=-1.2, 5=0, 6=1.2, 7=2.4, 8=3.6, 9=4.8, 10=6.0
+    // El cilindro se mueve de posición 7 (2.4) a posición 3 (-2.4)
+    const startPosition = CONFIG.cylinder.initialPosition.x;  // Posición 7 = 2.4
+    const targetEndPosition = -2.4;  // Posición 3 = -2.4
     
-    // Calcular posición X target con margen del 5%
-    // El cilindro va de +responsiveTranslate a -responsiveTranslate, pero con margen
-    const marginFactor = 0.95; // 95% del rango (5% de margen)
-    const adjustedTranslate = responsiveTranslate * marginFactor;
+    // Aplicar factor responsive al desplazamiento (mantiene proporciones en dispositivos pequeños)
+    const baseTranslate = Math.abs(targetEndPosition - startPosition);  // 4.8 unidades base
+    const responsiveFactor = isMobile ? 0.6 : isTablet ? 0.8 : 1.0;
+    const actualTranslate = baseTranslate * responsiveFactor;
+    const actualEndPosition = startPosition - actualTranslate;
     
-    // De derecha (inicio) a izquierda con margen (final)
-    targetPositionX = adjustedTranslate - (easedProgress * adjustedTranslate * 2);
+    // Interpolar entre posición inicial y final ajustada
+    targetPositionX = startPosition + (easedProgress * (actualEndPosition - startPosition));
 }
 
 /**
