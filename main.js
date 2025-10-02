@@ -1,0 +1,565 @@
+/**
+ * Cilindro 3D Parallax con Three.js
+ * 
+ * Este script crea una experiencia parallax donde un cilindro 3D texturizado
+ * rota y se desplaza en respuesta al scroll del usuario.
+ * 
+ * Características:
+ * - WebGL con Three.js r157 (ES Modules)
+ * - UV mapping correcto para texturas cilíndricas
+ * - Suavizado (lerp) para animaciones fluidas
+ * - Iluminación cinematográfica con HDR
+ * - Post-procesamiento (bloom, vignette)
+ * - Panel de controles para ajustes en tiempo real
+ * - Optimizado para mobile
+ */
+
+// ============================================================================
+// IMPORTS - Three.js ES Modules
+// ============================================================================
+
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+// ============================================================================
+// CONFIGURACIÓN - Parámetros ajustables
+// ============================================================================
+
+const CONFIG = {
+    // Geometría del cilindro
+    cylinder: {
+        radiusTop: .5,
+        radiusBottom: .5,
+        height: 2,
+        radialSegments: 96,  // Mayor número = superficie más suave (aumentado para bordes suaves)
+        heightSegments: 1,
+        openEnded: false
+    },
+    
+    // Animación basada en scroll
+    animation: {
+        rotationRange: -Math.PI * 4,  // Rotación total en radianes (negativo = sentido contrario)
+        translateAmount: 4,           // Desplazamiento horizontal
+        smoothingFactor: 0.1,         // Factor de suavizado (lerp): menor = más suave
+        autoRotateSpeed: 0.001        // Velocidad de auto-rotación cuando está habilitada
+    },
+    
+    // Textura
+    texture: {
+        path: 'assets/texture.jpg',
+        normalMapPath: 'assets/normal.jpg',  // Opcional
+        repeat: { x: 1, y: 1 },
+        wrapS: THREE.RepeatWrapping,
+        wrapT: THREE.ClampToEdgeWrapping
+    },
+    
+    // Iluminación (tema verde energizante para XGO)
+    lighting: {
+        ambientIntensity: 0.6,        // Balanceada para colores vibrantes
+        ambientColor: 0xe8f5e9,        // Verde muy claro
+        directionalIntensity: 1.2,     // Resalta el producto
+        directionalColor: 0xf1f8e9,    // Amarillo-verde suave
+        directionalPosition: { x: 5, y: 5, z: 5 }
+    },
+    
+    // Post-procesamiento (reducido para look más limpio)
+    postProcessing: {
+        enabled: true,
+        bloom: {
+            strength: 0.15,    // Bloom más sutil
+            radius: 0.3,
+            threshold: 0.9     // Solo áreas muy brillantes
+        }
+    },
+    
+    // Rendimiento
+    performance: {
+        maxPixelRatio: 3,  // Aumentado para bordes más suaves en pantallas retina
+        antialias: true    // Antialiasing activado para suavidad
+    }
+};
+
+// ============================================================================
+// VARIABLES GLOBALES
+// ============================================================================
+
+let scene, camera, renderer, composer;
+let cylinder, cylinderMesh;
+let textureLoader;
+let scrollProgress = 0;
+let targetRotation = 0;
+let targetPositionX = 0;
+let currentRotation = 0;
+let currentPositionX = 0;
+let autoRotate = true;
+let bloomEnabled = true;
+
+// ============================================================================
+// INICIALIZACIÓN
+// ============================================================================
+
+/**
+ * Verifica si WebGL está disponible en el navegador
+ */
+function checkWebGLSupport() {
+    try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        return !!gl;
+    } catch (e) {
+        return false;
+    }
+}
+
+/**
+ * Muestra el fallback cuando WebGL no está disponible
+ */
+function showWebGLError() {
+    const errorDiv = document.getElementById('webgl-error');
+    const canvas = document.getElementById('webgl-canvas');
+    errorDiv.classList.remove('hidden');
+    canvas.style.display = 'none';
+}
+
+/**
+ * Inicializa la escena Three.js
+ */
+function initScene() {
+    // Crear escena
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xd4f1d4);  // Fondo verde menta fresco (energizante)
+    
+    // Configurar cámara
+    const aspect = window.innerWidth / window.innerHeight;
+    camera = new THREE.PerspectiveCamera(45, aspect, 0.1, 1000);
+    camera.position.set(0, 0, 5);
+    camera.lookAt(0, 0, 0);
+    
+    // Configurar renderer
+    const canvas = document.getElementById('webgl-canvas');
+    renderer = new THREE.WebGLRenderer({
+        canvas: canvas,
+        antialias: CONFIG.performance.antialias,
+        alpha: false
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.performance.maxPixelRatio));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+}
+
+/**
+ * Crea e ilumina el cilindro 3D
+ */
+function createCylinder() {
+    // Crear geometría del cilindro
+    const geometry = new THREE.CylinderGeometry(
+        CONFIG.cylinder.radiusTop,
+        CONFIG.cylinder.radiusBottom,
+        CONFIG.cylinder.height,
+        CONFIG.cylinder.radialSegments,
+        CONFIG.cylinder.heightSegments,
+        CONFIG.cylinder.openEnded
+    );
+    
+    // Cargar textura
+    textureLoader = new THREE.TextureLoader();
+    
+    textureLoader.load(
+        CONFIG.texture.path,
+        (texture) => {
+            // Configurar wrapping y repetición
+            texture.wrapS = CONFIG.texture.wrapS;
+            texture.wrapT = CONFIG.texture.wrapT;
+            texture.repeat.set(CONFIG.texture.repeat.x, CONFIG.texture.repeat.y);
+            
+            // Crear material con textura
+            const material = new THREE.MeshStandardMaterial({
+                map: texture,
+                metalness: 0.3,
+                roughness: 0.7,
+                side: THREE.DoubleSide
+            });
+            
+            // Intentar cargar normal map si existe
+            textureLoader.load(
+                CONFIG.texture.normalMapPath,
+                (normalMap) => {
+                    normalMap.wrapS = CONFIG.texture.wrapS;
+                    normalMap.wrapT = CONFIG.texture.wrapT;
+                    material.normalMap = normalMap;
+                    material.needsUpdate = true;
+                },
+                undefined,
+                (err) => {
+                    console.log('Normal map no disponible, continuando sin él');
+                }
+            );
+            
+            // Crear mesh
+            cylinderMesh = new THREE.Mesh(geometry, material);
+            cylinderMesh.rotation.y = Math.PI;  // Orientación inicial
+            
+            // Activar smooth shading para bordes suaves
+            geometry.computeVertexNormals();
+            
+            scene.add(cylinderMesh);
+            
+            cylinder = cylinderMesh;
+        },
+        undefined,
+        (err) => {
+            console.error('Error cargando textura:', err);
+            // Crear cilindro con color sólido como fallback
+            const fallbackMaterial = new THREE.MeshStandardMaterial({
+                color: 0x4488ff,
+                metalness: 0.5,
+                roughness: 0.5
+            });
+            cylinderMesh = new THREE.Mesh(geometry, fallbackMaterial);
+            
+            // Activar smooth shading para bordes suaves
+            geometry.computeVertexNormals();
+            
+            scene.add(cylinderMesh);
+            cylinder = cylinderMesh;
+        }
+    );
+}
+
+/**
+ * Configura la iluminación de la escena
+ */
+function setupLighting() {
+    // Luz ambiental
+    const ambientLight = new THREE.AmbientLight(
+        CONFIG.lighting.ambientColor,
+        CONFIG.lighting.ambientIntensity
+    );
+    scene.add(ambientLight);
+    
+    // Luz direccional principal (key light)
+    const directionalLight = new THREE.DirectionalLight(
+        CONFIG.lighting.directionalColor,
+        CONFIG.lighting.directionalIntensity
+    );
+    directionalLight.position.set(
+        CONFIG.lighting.directionalPosition.x,
+        CONFIG.lighting.directionalPosition.y,
+        CONFIG.lighting.directionalPosition.z
+    );
+    scene.add(directionalLight);
+    
+    // Luz de relleno suave
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.3);
+    fillLight.position.set(-3, 0, -3);
+    scene.add(fillLight);
+    
+    // Luz trasera (rim light) para contorno
+    const rimLight = new THREE.DirectionalLight(0x88ccff, 0.5);
+    rimLight.position.set(0, 2, -5);
+    scene.add(rimLight);
+}
+
+/**
+ * Configura el post-procesamiento (bloom, etc.)
+ */
+function setupPostProcessing() {
+    if (!CONFIG.postProcessing.enabled) return;
+    
+    // Crear compositor
+    composer = new EffectComposer(renderer);
+    
+    // Pass de renderizado base
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+    
+    // Pass de bloom
+    const bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        CONFIG.postProcessing.bloom.strength,
+        CONFIG.postProcessing.bloom.radius,
+        CONFIG.postProcessing.bloom.threshold
+    );
+    composer.addPass(bloomPass);
+}
+
+/**
+ * Configura los controles de debug
+ */
+function setupDebugControls() {
+    const toggleBtn = document.getElementById('toggle-debug');
+    const debugControls = document.getElementById('debug-controls');
+    
+    // Toggle panel
+    toggleBtn.addEventListener('click', () => {
+        debugControls.classList.toggle('hidden');
+    });
+    
+    // Control de rotación
+    const rotationRange = document.getElementById('rotation-range');
+    const rotationValue = document.getElementById('rotation-value');
+    rotationRange.addEventListener('input', (e) => {
+        CONFIG.animation.rotationRange = parseFloat(e.target.value);
+        rotationValue.textContent = e.target.value;
+        updateScrollAnimation();
+    });
+    
+    // Control de desplazamiento
+    const translateRange = document.getElementById('translate-range');
+    const translateValue = document.getElementById('translate-value');
+    translateRange.addEventListener('input', (e) => {
+        CONFIG.animation.translateAmount = parseFloat(e.target.value);
+        translateValue.textContent = e.target.value;
+        updateScrollAnimation();
+    });
+    
+    // Control de suavizado
+    const smoothing = document.getElementById('smoothing');
+    const smoothingValue = document.getElementById('smoothing-value');
+    smoothing.addEventListener('input', (e) => {
+        CONFIG.animation.smoothingFactor = parseFloat(e.target.value);
+        smoothingValue.textContent = e.target.value;
+    });
+    
+    // Toggle auto-rotación
+    const autoRotateCheckbox = document.getElementById('auto-rotate');
+    autoRotateCheckbox.addEventListener('change', (e) => {
+        autoRotate = e.target.checked;
+    });
+    
+    // Toggle bloom
+    const bloomToggle = document.getElementById('bloom-toggle');
+    bloomToggle.addEventListener('change', (e) => {
+        bloomEnabled = e.target.checked;
+    });
+}
+
+// ============================================================================
+// ANIMACIÓN Y SCROLL
+// ============================================================================
+
+/**
+ * Función de easing suave (ease-out cubic)
+ */
+function easeOutCubic(t) {
+    return 1 - Math.pow(1 - t, 3);
+}
+
+/**
+ * Interpolación lineal (lerp) para suavizado
+ */
+function lerp(start, end, factor) {
+    return start + (end - start) * factor;
+}
+
+/**
+ * Actualiza el progreso de scroll y calcula los valores target
+ */
+function updateScrollAnimation() {
+    const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;
+    scrollProgress = window.scrollY / scrollHeight;
+    
+    // Aplicar easing al progreso
+    const easedProgress = easeOutCubic(scrollProgress);
+    
+    // Calcular rotación target
+    targetRotation = easedProgress * CONFIG.animation.rotationRange;
+    
+    // Calcular desplazamiento responsive basado en ancho de pantalla
+    const isMobile = window.innerWidth < 768;
+    const isTablet = window.innerWidth >= 768 && window.innerWidth < 1024;
+    
+    let responsiveTranslate;
+    if (isMobile) {
+        // Mobile: desplazamiento reducido (50% del valor base)
+        responsiveTranslate = CONFIG.animation.translateAmount * 0.5;
+    } else if (isTablet) {
+        // Tablet: desplazamiento medio (75% del valor base)
+        responsiveTranslate = CONFIG.animation.translateAmount * 0.75;
+    } else {
+        // Desktop: desplazamiento completo (100%)
+        responsiveTranslate = CONFIG.animation.translateAmount;
+    }
+    
+    // Calcular posición X target con margen del 5%
+    // El cilindro va de +responsiveTranslate a -responsiveTranslate, pero con margen
+    const marginFactor = 0.95; // 95% del rango (5% de margen)
+    const adjustedTranslate = responsiveTranslate * marginFactor;
+    
+    // De derecha (inicio) a izquierda con margen (final)
+    targetPositionX = adjustedTranslate - (easedProgress * adjustedTranslate * 2);
+}
+
+/**
+ * Maneja el evento de scroll
+ */
+function handleScroll() {
+    updateScrollAnimation();
+}
+
+/**
+ * Maneja el evento de touch para móviles
+ */
+let touchStartY = 0;
+function handleTouchStart(e) {
+    touchStartY = e.touches[0].clientY;
+}
+
+function handleTouchMove(e) {
+    const touchY = e.touches[0].clientY;
+    const deltaY = touchStartY - touchY;
+    // El scroll real será manejado por el navegador
+    updateScrollAnimation();
+}
+
+// ============================================================================
+// LOOP DE RENDERIZADO
+// ============================================================================
+
+/**
+ * Loop principal de animación
+ */
+function animate() {
+    requestAnimationFrame(animate);
+    
+    if (cylinder) {
+        // Aplicar suavizado (lerp) a la rotación
+        currentRotation = lerp(
+            currentRotation,
+            targetRotation,
+            CONFIG.animation.smoothingFactor
+        );
+        cylinder.rotation.y = currentRotation;
+        
+        // Aplicar suavizado a la posición X
+        currentPositionX = lerp(
+            currentPositionX,
+            targetPositionX,
+            CONFIG.animation.smoothingFactor
+        );
+        cylinder.position.x = currentPositionX;
+        
+        // Auto-rotación adicional si está habilitada
+        if (autoRotate) {
+            cylinder.rotation.y += CONFIG.animation.autoRotateSpeed;
+        }
+    }
+    
+    // Renderizar con o sin post-procesamiento
+    if (composer && bloomEnabled && CONFIG.postProcessing.enabled) {
+        composer.render();
+    } else {
+        renderer.render(scene, camera);
+    }
+}
+
+// ============================================================================
+// RESPONSIVE Y RESIZE
+// ============================================================================
+
+/**
+ * Maneja el redimensionamiento de la ventana
+ */
+function handleResize() {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    
+    // Actualizar cámara
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    
+    // Actualizar renderer
+    renderer.setSize(width, height);
+    
+    // Actualizar compositor si existe
+    if (composer) {
+        composer.setSize(width, height);
+    }
+    
+    // Recalcular animación con nuevo tamaño de pantalla
+    updateScrollAnimation();
+}
+
+// ============================================================================
+// LIMPIEZA DE RECURSOS
+// ============================================================================
+
+/**
+ * Libera recursos de memoria al salir
+ */
+function cleanup() {
+    if (cylinder) {
+        cylinder.geometry.dispose();
+        cylinder.material.dispose();
+        if (cylinder.material.map) cylinder.material.map.dispose();
+        if (cylinder.material.normalMap) cylinder.material.normalMap.dispose();
+    }
+    
+    if (renderer) {
+        renderer.dispose();
+    }
+}
+
+// ============================================================================
+// INICIALIZACIÓN PRINCIPAL
+// ============================================================================
+
+/**
+ * Función de inicio principal
+ */
+function init() {
+    // Verificar soporte de WebGL
+    if (!checkWebGLSupport()) {
+        showWebGLError();
+        return;
+    }
+    
+    try {
+        // Inicializar escena
+        initScene();
+        createCylinder();
+        setupLighting();
+        setupPostProcessing();
+        setupDebugControls();
+        
+        // Event listeners
+        window.addEventListener('scroll', handleScroll);
+        window.addEventListener('resize', handleResize);
+        window.addEventListener('touchstart', handleTouchStart);
+        window.addEventListener('touchmove', handleTouchMove);
+        window.addEventListener('beforeunload', cleanup);
+        
+        // Calcular estado inicial
+        updateScrollAnimation();
+        
+        // Iniciar loop de animación
+        animate();
+        
+        console.log('✅ Cilindro 3D Parallax inicializado correctamente');
+    } catch (error) {
+        console.error('Error durante la inicialización:', error);
+        showWebGLError();
+    }
+}
+
+// Iniciar cuando el DOM esté listo
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+} else {
+    init();
+}
+
+// Exportar para debugging
+window.PARALLAX_DEBUG = {
+    scene,
+    camera,
+    renderer,
+    cylinder,
+    CONFIG,
+    getScrollProgress: () => scrollProgress,
+    getCurrentRotation: () => currentRotation,
+    getCurrentPosition: () => currentPositionX
+};

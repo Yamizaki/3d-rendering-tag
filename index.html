@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="XGO Energizante - Energía natural que te impulsa. Descubre el energizante 100% natural">
+    <title>XGO Energizante - Energía Natural</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- WebGL Canvas - se renderizará aquí -->
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Contenedor de scroll (invisible pero permite hacer scroll) -->
+    <div class="scroll-container">
+        <!-- Sección principal con título -->
+        <section class="intro-section">
+            <h1>XGO Energizante</h1>
+            <p>Energía natural que te impulsa. Scroll para descubrir más</p>
+            <div class="scroll-indicator">
+                <span>↓</span>
+            </div>
+        </section>
+
+        <!-- Espaciadores para permitir scroll -->
+        <section class="content-section">
+            <h2>100% Natural</h2>
+            <p>XGO está formulado con ingredientes naturales que te dan energía sin comprometer tu salud. Libre de azúcares artificiales y químicos dañinos.</p>
+        </section>
+
+        <section class="content-section">
+            <h2>Energía Sostenida</h2>
+            <p>A diferencia de otros energizantes, XGO te proporciona energía constante sin el temido crash. Mantente activo todo el día de forma natural.</p>
+        </section>
+
+        <section class="content-section">
+            <h2>Sabor Refrescante</h2>
+            <p>Disfruta de un sabor único y refrescante que te revitaliza en cada sorbo. Perfecto para cualquier momento del día.</p>
+        </section>
+
+        <section class="content-section final">
+            <h2>Tu Aliado Perfecto</h2>
+            <p>Ya sea en el gym, la oficina o tus aventuras, XGO es el compañero ideal para mantenerte al máximo rendimiento.</p>
+        </section>
+    </div>
+
+    <!-- Panel de controles de depuración -->
+    <div id="debug-panel" class="debug-panel">
+        <button id="toggle-debug" class="toggle-debug-btn">⚙️</button>
+        <div id="debug-controls" class="debug-controls hidden">
+            <h3>Controles</h3>
+            
+            <div class="control-group">
+                <label for="rotation-range">Rotación (rad):</label>
+                <input type="range" id="rotation-range" min="0" max="12.56" step="0.1" value="6.28">
+                <span id="rotation-value">6.28</span>
+            </div>
+            
+            <div class="control-group">
+                <label for="translate-range">Desplazamiento:</label>
+                <input type="range" id="translate-range" min="0" max="10" step="0.1" value="4">
+                <span id="translate-value">4</span>
+            </div>
+            
+            <div class="control-group">
+                <label for="smoothing">Suavizado:</label>
+                <input type="range" id="smoothing" min="0.01" max="0.3" step="0.01" value="0.1">
+                <span id="smoothing-value">0.1</span>
+            </div>
+
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="auto-rotate" checked>
+                    Auto-rotación
+                </label>
+            </div>
+
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="bloom-toggle" checked>
+                    Bloom Effect
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fallback para navegadores sin WebGL -->
+    <noscript>
+        <div class="no-webgl-fallback">
+            <p>Tu navegador no soporta JavaScript. Por favor, habilítalo para ver la experiencia 3D.</p>
+        </div>
+    </noscript>
+
+    <div id="webgl-error" class="no-webgl-fallback hidden">
+        <h2>WebGL no disponible</h2>
+        <p>Tu navegador no soporta WebGL o está deshabilitado.</p>
+        <img src="assets/texture.jpg" alt="Vista estática del cilindro" style="max-width: 100%; height: auto;">
+    </div>
+
+    <!-- Import maps para Three.js (ES Modules) -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.157.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.157.0/examples/jsm/"
+        }
+    }
+    </script>
+    
+    <!-- Script principal -->
+    <script type="module" src="main.js"></script>
+</body>
+</html>

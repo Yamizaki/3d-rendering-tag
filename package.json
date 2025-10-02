@@ -1,0 +1,28 @@
+{
+  "name": "parallax-3d-cylinder",
+  "version": "1.0.0",
+  "description": "Efecto parallax con cilindro 3D texturizado usando Three.js y WebGL",
+  "main": "index.html",
+  "scripts": {
+    "dev": "python -m http.server 8000",
+    "serve": "npx http-server -p 8000 -c-1",
+    "deploy:netlify": "netlify deploy --prod",
+    "deploy:vercel": "vercel --prod"
+  },
+  "keywords": [
+    "threejs",
+    "webgl",
+    "parallax",
+    "3d",
+    "cylinder",
+    "scroll-animation"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {},
+  "repository": {
+    "type": "git",
+    "url": ""
+  }
+}
