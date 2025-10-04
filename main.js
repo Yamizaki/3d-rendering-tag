@@ -77,10 +77,18 @@ const CONFIG = {
         }
     },
     
-    // Rendimiento
+    // Rendimiento (optimizado para Chrome/Edge)
     performance: {
-        maxPixelRatio: 3,  // Aumentado para bordes más suaves en pantallas retina
-        antialias: true    // Antialiasing activado para suavidad
+        maxPixelRatio: 2,      // Reducido para mejor rendimiento en Chrome/Edge
+        antialias: true,       // Antialiasing activado para suavidad
+        powerPreference: "high-performance",  // Forzar GPU dedicada
+        preserveDrawingBuffer: false,          // Mejor rendimiento
+        failIfMajorPerformanceCaveat: false,   // No fallar en hardware lento
+        stencil: false,                        // Desactivar stencil buffer innecesario
+        depth: true,                           // Mantener depth buffer
+        alpha: false,                          // Sin canal alpha para mejor rendimiento
+        premultipliedAlpha: false,             // Optimización adicional
+        desynchronized: true                   // Reduce latencia en Chrome
     }
 };
 
@@ -99,9 +107,71 @@ let currentPositionX = 0;
 let autoRotate = true;
 let bloomEnabled = true;
 
+// Variables de optimización de rendimiento
+let isChromeBased = false;
+let frameCount = 0;
+let lastFrameTime = 0;
+let adaptiveQuality = true;
+let backdropFiltersDisabled = false;
+
 // ============================================================================
 // INICIALIZACIÓN
 // ============================================================================
+
+/**
+ * Detecta el navegador y aplica optimizaciones específicas
+ */
+function detectBrowserAndOptimize() {
+    const userAgent = navigator.userAgent.toLowerCase();
+    isChromeBased = userAgent.includes('chrome') || userAgent.includes('edge') || userAgent.includes('chromium');
+    
+    if (isChromeBased) {
+        // Optimizaciones específicas para Chrome/Edge
+        CONFIG.cylinder.radialSegments = Math.min(CONFIG.cylinder.radialSegments, 64); // Reducir geometría
+        CONFIG.performance.maxPixelRatio = Math.min(CONFIG.performance.maxPixelRatio, 1.5); // Limitar pixel ratio
+        
+        // Desactivar backdrop-filters inmediatamente en Chrome/Edge
+        setTimeout(() => {
+            disableBackdropFilters();
+        }, 100); // Pequeño delay para que el DOM esté listo
+        
+        // Desactivar bloom en Chrome si el rendimiento es bajo
+        if (navigator.hardwareConcurrency <= 4) {
+            CONFIG.postProcessing.enabled = false;
+            bloomEnabled = false;
+        }
+        
+        console.log('🔧 Optimizaciones aplicadas para Chrome/Edge');
+    }
+}
+
+/**
+ * Desactiva backdrop-filters para mejorar rendimiento
+ */
+function disableBackdropFilters() {
+    if (backdropFiltersDisabled) return;
+    
+    const style = document.createElement('style');
+    style.id = 'performance-override';
+    
+    document.head.appendChild(style);
+    backdropFiltersDisabled = true;
+    console.log('⚡ Backdrop-filters desactivados para mejorar rendimiento');
+}
+
+/**
+ * Reactiva backdrop-filters cuando el rendimiento mejora
+ */
+function enableBackdropFilters() {
+    if (!backdropFiltersDisabled) return;
+    
+    const style = document.getElementById('performance-override');
+    if (style) {
+        style.remove();
+        backdropFiltersDisabled = false;
+        console.log('✨ Backdrop-filters reactivados - buen rendimiento detectado');
+    }
+}
 
 /**
  * Verifica si WebGL está disponible en el navegador
@@ -110,8 +180,23 @@ function checkWebGLSupport() {
     try {
         const canvas = document.createElement('canvas');
         const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-        return !!gl;
+        
+        if (!gl) {
+            console.error('❌ No se pudo obtener contexto WebGL');
+            return false;
+        }
+        
+        // Verificar extensiones básicas
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        if (debugInfo) {
+            console.log('🔍 GPU:', gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL));
+            console.log('🔍 Vendor:', gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL));
+        }
+        
+        console.log('✅ WebGL disponible');
+        return true;
     } catch (e) {
+        console.error('❌ Error verificando WebGL:', e);
         return false;
     }
 }
@@ -132,7 +217,7 @@ function showWebGLError() {
 function initScene() {
     // Crear escena
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xd4f1d4);  // Fondo verde menta fresco (energizante)
+    scene.background = new THREE.Color(0x000000);  // Fondo negro para mejor contraste
     
     // Configurar cámara
     const aspect = window.innerWidth / window.innerHeight;
@@ -140,17 +225,30 @@ function initScene() {
     camera.position.set(0, 0, 5);
     camera.lookAt(0, 0, 0);
     
-    // Configurar renderer
+    // Configurar renderer con optimizaciones específicas
     const canvas = document.getElementById('webgl-canvas');
     renderer = new THREE.WebGLRenderer({
         canvas: canvas,
         antialias: CONFIG.performance.antialias,
-        alpha: false
+        alpha: CONFIG.performance.alpha,
+        powerPreference: CONFIG.performance.powerPreference,
+        stencil: CONFIG.performance.stencil,
+        depth: CONFIG.performance.depth,
+        preserveDrawingBuffer: CONFIG.performance.preserveDrawingBuffer,
+        failIfMajorPerformanceCaveat: CONFIG.performance.failIfMajorPerformanceCaveat,
+        premultipliedAlpha: CONFIG.performance.premultipliedAlpha,
+        desynchronized: CONFIG.performance.desynchronized
     });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.performance.maxPixelRatio));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1;
+    
+    // Optimizaciones adicionales para Chrome/Edge
+    if (isChromeBased) {
+        renderer.info.autoReset = false; // Evitar reset automático de stats
+        renderer.sortObjects = false;    // Desactivar sorting automático
+    }
 }
 
 /**
@@ -432,10 +530,42 @@ function handleTouchMove(e) {
 // ============================================================================
 
 /**
- * Loop principal de animación
+ * Loop principal de animación con optimizaciones de rendimiento
  */
 function animate() {
     requestAnimationFrame(animate);
+    
+    // Monitoreo de rendimiento adaptativo
+    const currentTime = performance.now();
+    const deltaTime = currentTime - lastFrameTime;
+    lastFrameTime = currentTime;
+    frameCount++;
+    
+    // Ajuste adaptativo de calidad cada 60 frames
+    if (frameCount % 60 === 0 && isChromeBased && adaptiveQuality) {
+        const fps = 1000 / deltaTime;
+        
+        if (fps < 45) {
+            // Rendimiento bajo: reducir calidad progresivamente
+            if (!backdropFiltersDisabled) {
+                disableBackdropFilters();
+            } else if (CONFIG.postProcessing.enabled) {
+                CONFIG.postProcessing.enabled = false;
+                bloomEnabled = false;
+                console.log('⚡ Bloom desactivado para mejorar rendimiento');
+            }
+        } else if (fps > 55) {
+            // Buen rendimiento: restaurar calidad progresivamente
+            if (!CONFIG.postProcessing.enabled) {
+                CONFIG.postProcessing.enabled = true;
+                bloomEnabled = true;
+                console.log('✨ Bloom reactivado - buen rendimiento detectado');
+            } else if (backdropFiltersDisabled && fps > 58) {
+                // Solo reactivar backdrop-filters con muy buen rendimiento
+                enableBackdropFilters();
+            }
+        }
+    }
     
     if (cylinder) {
         // Aplicar suavizado (lerp) a la rotación
@@ -465,6 +595,11 @@ function animate() {
         composer.render();
     } else {
         renderer.render(scene, camera);
+    }
+    
+    // Reset manual de stats en Chrome para evitar memory leaks
+    if (isChromeBased && frameCount % 120 === 0) {
+        renderer.info.reset();
     }
 }
 
@@ -523,19 +658,35 @@ function cleanup() {
  * Función de inicio principal
  */
 function init() {
+    console.log('🚀 Iniciando aplicación 3D...');
+    
+    // Detectar navegador y aplicar optimizaciones
+    detectBrowserAndOptimize();
+    
     // Verificar soporte de WebGL
     if (!checkWebGLSupport()) {
+        console.error('❌ WebGL no soportado');
         showWebGLError();
         return;
     }
     
+    console.log('✅ WebGL soportado, inicializando escena...');
+    
     try {
         // Inicializar escena
         initScene();
+        console.log('✅ Escena inicializada');
+        
         createCylinder();
+        console.log('✅ Cilindro creado');
+        
         setupLighting();
+        console.log('✅ Iluminación configurada');
+        
         setupPostProcessing();
-        setupDebugControls();
+        console.log('✅ Post-procesamiento configurado');
+        
+        // setupDebugControls(); // Comentado - no hay elementos de debug en el HTML
         
         // Event listeners
         window.addEventListener('scroll', handleScroll);
