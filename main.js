@@ -30,11 +30,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 const CONFIG = {
     // Geometría del cilindro
     cylinder: {
-        radiusTop: 0.48,      // Más delgada
-        radiusBottom: 0.48,
-        height: 2.4,          // Más alta
-        radialSegments: 96,  // Mayor número = superficie más suave (aumentado para bordes suaves)
-        heightSegments: 1,
+        radiusTop: 0.45,      // Más delgada
+        radiusBottom: 0.45,
+        height: 1.8,          // Más alta
+        radialSegments: 32,  // Mayor número = superficie más suave (aumentado para bordes suaves)
+        heightSegments: 5,
         openEnded: false,
         // Posición inicial del cilindro (posición 7 en escala 1-10)
         // Escala 1-10 mapeada a coordenadas: 1=-4.8, 2=-3.6, 3=-2.4, 4=-1.2, 5=0, 6=1.2, 7=2.4, 8=3.6, 9=4.8, 10=6.0
