@@ -256,15 +256,29 @@ function initScene() {
  * Crea e ilumina el cilindro 3D
  */
 function createCylinder() {
-    // Crear geometría del cilindro
-    const geometry = new THREE.CylinderGeometry(
-        CONFIG.cylinder.radiusTop,
-        CONFIG.cylinder.radiusBottom,
-        CONFIG.cylinder.height,
+    // --- MEJORA DE FORMA: Geometría de Lata Compuesta ---
+    const canGroup = new THREE.Group();
+    const canHeight = CONFIG.cylinder.height;
+    const canRadius = CONFIG.cylinder.radiusTop;
+
+    // Material metálico para las partes sin etiqueta (bordes y tapas)
+    const metalMaterial = new THREE.MeshStandardMaterial({
+        color: 0xb0b0b0, // Color plateado
+        metalness: 0.95,
+        roughness: 0.15,
+    });
+
+    // 1. Cuerpo principal de la lata (con la etiqueta)
+    // Se hace un poco más corto para dar espacio a los bordes
+    const bodyGeometry = new THREE.CylinderGeometry(
+        canRadius * 0.99, // Un poco más delgado que los bordes
+        canRadius * 0.99,
+        canHeight - 0.05, // Altura ajustada
         CONFIG.cylinder.radialSegments,
         CONFIG.cylinder.heightSegments,
-        CONFIG.cylinder.openEnded
+        true // Abierto en los extremos
     );
+
     
     // Cargar textura
     textureLoader = new THREE.TextureLoader();
@@ -277,11 +291,24 @@ function createCylinder() {
             texture.wrapT = CONFIG.texture.wrapT;
             texture.repeat.set(CONFIG.texture.repeat.x, CONFIG.texture.repeat.y);
             
-            // Crear material con textura
+            // --- MEJORA DE MATERIAL ---
+            // 1. Cargar el mapa de entorno para reflejos metálicos
+            const cubeTextureLoader = new THREE.CubeTextureLoader();
+            const envMap = cubeTextureLoader.load([
+                'https://threejs.org/examples/textures/cube/pisa/px.png',
+                'https://threejs.org/examples/textures/cube/pisa/nx.png',
+                'https://threejs.org/examples/textures/cube/pisa/py.png',
+                'https://threejs.org/examples/textures/cube/pisa/ny.png',
+                'https://threejs.org/examples/textures/cube/pisa/pz.png',
+                'https://threejs.org/examples/textures/cube/pisa/nz.png'
+            ]);
+
+            // 2. Crear material con propiedades metálicas y mapa de entorno
             const material = new THREE.MeshStandardMaterial({
-                map: texture,
-                metalness: 0.3,
-                roughness: 0.7,
+                map: texture,       // La textura de tu etiqueta
+                metalness: 0.9,     // Mucho más metálico
+                roughness: 0.2,     // Más pulido para reflejos nítidos
+                envMap: envMap,     // El mapa de entorno para los reflejos
                 side: THREE.DoubleSide
             });
             
@@ -300,23 +327,46 @@ function createCylinder() {
                 }
             );
             
-            // Crear mesh
-            cylinderMesh = new THREE.Mesh(geometry, material);
-            cylinderMesh.rotation.y = Math.PI;  // Orientación inicial
-            
-            // Establecer posición inicial
-            cylinderMesh.position.set(
+            // Asignar el material con la textura al cuerpo
+            const bodyMesh = new THREE.Mesh(bodyGeometry, material);
+            canGroup.add(bodyMesh);
+
+            // 2. Bordes superior e inferior (Torus)
+            const rimGeometry = new THREE.TorusGeometry(canRadius, 0.02, 16, CONFIG.cylinder.radialSegments);
+            const topRim = new THREE.Mesh(rimGeometry, metalMaterial);
+            topRim.position.y = canHeight / 2 - 0.025;
+            topRim.rotation.x = Math.PI / 2;
+            canGroup.add(topRim);
+
+            const bottomRim = new THREE.Mesh(rimGeometry, metalMaterial);
+            bottomRim.position.y = -(canHeight / 2 - 0.025);
+            bottomRim.rotation.x = Math.PI / 2;
+            canGroup.add(bottomRim);
+
+            // 3. Tapas superior e inferior (Círculos)
+            const capGeometry = new THREE.CircleGeometry(canRadius * 0.95, CONFIG.cylinder.radialSegments);
+            const topCap = new THREE.Mesh(capGeometry, metalMaterial);
+            topCap.position.y = canHeight / 2;
+            topCap.rotation.x = -Math.PI / 2;
+            canGroup.add(topCap);
+
+            const bottomCap = new THREE.Mesh(capGeometry, metalMaterial);
+            bottomCap.position.y = -canHeight / 2;
+            bottomCap.rotation.x = Math.PI / 2;
+            canGroup.add(bottomCap);
+
+            // Asignar el grupo completo a la variable cylinder
+            cylinder = canGroup;
+            cylinder.rotation.y = Math.PI; // Orientación inicial
+
+            // Establecer posición inicial del grupo
+            cylinder.position.set(
                 CONFIG.cylinder.initialPosition.x,
                 CONFIG.cylinder.initialPosition.y,
                 CONFIG.cylinder.initialPosition.z
             );
-            
-            // Activar smooth shading para bordes suaves
-            geometry.computeVertexNormals();
-            
-            scene.add(cylinderMesh);
-            
-            cylinder = cylinderMesh;
+
+            scene.add(cylinder);
         },
         undefined,
         (err) => {
@@ -645,10 +695,30 @@ function handleResize() {
  */
 function cleanup() {
     if (cylinder) {
-        cylinder.geometry.dispose();
-        cylinder.material.dispose();
-        if (cylinder.material.map) cylinder.material.map.dispose();
-        if (cylinder.material.normalMap) cylinder.material.normalMap.dispose();
+        // Recorrer todos los hijos del grupo (lata)
+        cylinder.traverse(child => {
+            if (child.isMesh) {
+                // Liberar geometría y material de cada malla
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) {
+                    // Si el material es un array, recorrerlo
+                    if (Array.isArray(child.material)) {
+                        child.material.forEach(material => {
+                            if (material.map) material.map.dispose();
+                            if (material.normalMap) material.normalMap.dispose();
+                            if (material.envMap) material.envMap.dispose();
+                            material.dispose();
+                        });
+                    } else {
+                        // Si es un solo material
+                        if (child.material.map) child.material.map.dispose();
+                        if (child.material.normalMap) child.material.normalMap.dispose();
+                        if (child.material.envMap) child.material.envMap.dispose();
+                        child.material.dispose();
+                    }
+                }
+            }
+        });
     }
     
     if (renderer) {
