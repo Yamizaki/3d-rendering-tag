@@ -30,8 +30,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 const CONFIG = {
     // Geometría del cilindro
     cylinder: {
-        radiusTop: 0.45,      // Más delgada
-        radiusBottom: 0.45,
+        radiusTop: 0.43,      // Más delgada
+        radiusBottom: 0.43,
         height: 1.8,          // Más alta
         radialSegments: 64,  // Optimizado para rendimiento
         heightSegments: 16,    // Reducido para mejor rendimiento
@@ -170,33 +170,6 @@ function detectBrowserAndOptimize() {
     }
 }
 
-/**
- * Desactiva backdrop-filters para mejorar rendimiento
- */
-function disableBackdropFilters() {
-    if (backdropFiltersDisabled) return;
-    
-    const style = document.createElement('style');
-    style.id = 'performance-override';
-    
-    document.head.appendChild(style);
-    backdropFiltersDisabled = true;
-    console.log('⚡ Backdrop-filters desactivados para mejorar rendimiento');
-}
-
-/**
- * Reactiva backdrop-filters cuando el rendimiento mejora
- */
-function enableBackdropFilters() {
-    if (!backdropFiltersDisabled) return;
-    
-    const style = document.getElementById('performance-override');
-    if (style) {
-        style.remove();
-        backdropFiltersDisabled = false;
-        console.log('✨ Backdrop-filters reactivados - buen rendimiento detectado');
-    }
-}
 
 /**
  * Verifica si WebGL está disponible en el navegador
@@ -285,7 +258,7 @@ function createCylinder() {
 
     // 1. Dividir el cuerpo en dos partes: Cilindro (etiqueta) y Cono (metal)
     const bodyTopRadius = canRadius * 0.95;
-    const taperHeight = canHeight * 0.025;
+    const taperHeight = canHeight * 0.035;
     const bodyMainHeight = canHeight - taperHeight;
     const segments = CONFIG.cylinder.radialSegments; // Usar config optimizada
 
@@ -294,7 +267,7 @@ function createCylinder() {
     labelGeometry.translate(0, -taperHeight / 2.1, 0);
 
     // Parte 1.2: Sección cónica superior (metal) - Más segmentos verticales para suavizar transición
-    const coneGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 4, true);
+    const coneGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 1, true);
     coneGeometry.translate(0, bodyMainHeight / 2, 0);
 
     // Calcular normales automáticamente (más rápido que manual)
@@ -368,7 +341,7 @@ function createCylinder() {
             topRim.rotation.x = Math.PI / 2;
             canGroup.add(topRim);
 
-            const bottomRimRadius = canRadius * 0.989;
+            const bottomRimRadius = canRadius * 0.97;
             const bottomRimGeometry = new THREE.TorusGeometry(bottomRimRadius, 0.02, 16, rimSegments);
             const bottomRim = new THREE.Mesh(bottomRimGeometry, metalMaterial);
             bottomRim.position.y = -canHeight / 2 + 0.01;
@@ -392,12 +365,12 @@ function createCylinder() {
             canGroup.add(topCap);
 
             // 4. Base de la lata con forma (LatheGeometry) - Geometría suavizada
-            const baseRadius = bottomRimRadius * 0.98;
+            const baseRadius = bottomRimRadius * 0;
             const points = [];
             for (let i = 0; i <= 16; i++) {
                 const t = i / 16;
-                const y = -0.005 - Math.sin(t * Math.PI) * 0.04;
-                const x = Math.cos(t * Math.PI / 2) * baseRadius;
+                const y = -0.005 - Math.sin(t * Math.PI) * 0.01;
+                const x = Math.cos(t * Math.PI / 1) * baseRadius;
                 points.push(new THREE.Vector2(x, y));
             }
             const baseGeometry = new THREE.LatheGeometry(points.reverse(), latheSegments);
@@ -519,53 +492,7 @@ function setupPostProcessing() {
 /**
  * Configura los controles de debug
  */
-function setupDebugControls() {
-    const toggleBtn = document.getElementById('toggle-debug');
-    const debugControls = document.getElementById('debug-controls');
-    
-    // Toggle panel
-    toggleBtn.addEventListener('click', () => {
-        debugControls.classList.toggle('hidden');
-    });
-    
-    // Control de rotación
-    const rotationRange = document.getElementById('rotation-range');
-    const rotationValue = document.getElementById('rotation-value');
-    rotationRange.addEventListener('input', (e) => {
-        CONFIG.animation.rotationRange = parseFloat(e.target.value);
-        rotationValue.textContent = e.target.value;
-        updateScrollAnimation();
-    });
-    
-    // Control de desplazamiento
-    const translateRange = document.getElementById('translate-range');
-    const translateValue = document.getElementById('translate-value');
-    translateRange.addEventListener('input', (e) => {
-        CONFIG.animation.translateAmount = parseFloat(e.target.value);
-        translateValue.textContent = e.target.value;
-        updateScrollAnimation();
-    });
-    
-    // Control de suavizado
-    const smoothing = document.getElementById('smoothing');
-    const smoothingValue = document.getElementById('smoothing-value');
-    smoothing.addEventListener('input', (e) => {
-        CONFIG.animation.smoothingFactor = parseFloat(e.target.value);
-        smoothingValue.textContent = e.target.value;
-    });
-    
-    // Toggle auto-rotación
-    const autoRotateCheckbox = document.getElementById('auto-rotate');
-    autoRotateCheckbox.addEventListener('change', (e) => {
-        autoRotate = e.target.checked;
-    });
-    
-    // Toggle bloom
-    const bloomToggle = document.getElementById('bloom-toggle');
-    bloomToggle.addEventListener('change', (e) => {
-        bloomEnabled = e.target.checked;
-    });
-}
+
 
 // ============================================================================
 // ANIMACIÓN Y SCROLL
