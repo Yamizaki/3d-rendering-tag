@@ -1,0 +1,42 @@
+<!--
+  Archivo: importar-3d-a-html.html
+  Contenido: 2 ejemplos listos para abrir en un archivo .html
+  - Ejemplo A: <model-viewer> (muy sencillo, soporte moderno, arrastra .glb/.gltf)
+  - Ejemplo B: Three.js + GLTFLoader (más control, luces, cámara, orbit controls)
+
+  Instrucciones rápidas:
+  1) Exporta tu objeto desde Blender en formato glTF (.glb preferible: binario y compacto).
+     File → Export → glTF 2.0 (.glb/.gltf)
+     Recomendación: para web, marca "Include -> Selected Objects" si quieres sólo el objeto seleccionado.
+  2) Sube el .glb a tu servidor o a un servicio estático (Netlify, Vercel, GitHub Pages, S3) y usa la URL directa.
+  3) Abre este HTML en un servidor local (python -m http.server) o súbelo a tu hosting. Por razones de CORS, muchos navegadores bloquearán cargas locales (file://).
+
+  Nota: reemplaza "URL_DE_TU_MODELO.glb" por la URL real de tu archivo.
+-->
+
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Importar 3D a HTML - model-viewer y Three.js</title>
+  <style>
+    body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px; }
+    section { border: 1px solid #ddd; border-radius: 8px; padding: 12px; }
+    .viewer { width: 100%; height: 400px; background: #111; display:flex; align-items:center; justify-content:center; }
+  </style>
+</head>
+<body>
+  <section>
+    <h2>Ejemplo A: &lt;model-viewer&gt; (fácil)</h2>
+    <p>Muy sencillo de usar. Soporta GLB/GLTF, PBR, y controles táctiles/ratón. Ideal para prototipos y tiendas web.</p>
+    <!-- Requiere internet para importar el script de model-viewer -->
+    <script type="module" src="https://unpkg.com/@google/model-viewer/dist/model-viewer.min.js"></script>
+
+    <div class="viewer">
+      <model-viewer id="mv" src="Untitled.glb" alt="Mi modelo 3D" auto-rotate camera-controls ar  exposure="1" style="width:100%; height:100%; background:transparent;">
+      </model-viewer>
+    </div>
+
+</body>
+</html>

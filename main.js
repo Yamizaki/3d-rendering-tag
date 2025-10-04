@@ -34,7 +34,7 @@ const CONFIG = {
         radiusBottom: 0.43,
         height: 1.8,          // Más alta
         radialSegments: 64,  // Optimizado para rendimiento
-        heightSegments: 16,    // Reducido para mejor rendimiento
+        heightSegments: 24,    // Aumentado para más detalle en texturas
         openEnded: false,
         // Posición inicial del cilindro (posición 7 en escala 1-10)
         // Escala 1-10 mapeada a coordenadas: 1=-4.8, 2=-3.6, 3=-2.4, 4=-1.2, 5=0, 6=1.2, 7=2.4, 8=3.6, 9=4.8, 10=6.0
@@ -59,30 +59,49 @@ const CONFIG = {
         wrapT: THREE.ClampToEdgeWrapping
     },
     
+    // Materiales - Configuración de iluminación por sección
+    materials: {
+        // Material de la etiqueta principal (cuerpo cilíndrico)
+        label: {
+            metalness: 0.0,      // 0 = no metálico, 1 = totalmente metálico
+            roughness: 0.7       // 0 = superficie lisa/brillante, 1 = superficie rugosa/mate
+        },
+        // Material de la parte superior cónica (textura superior)
+        topCone: {
+            metalness: 0.0,      // No metálico para texturas
+            roughness: 0.7       // Menos mate para mejor apreciación
+        },
+        // Material metálico (bordes, tapas, base)
+        metal: {
+            metalness: 0.1,
+            roughness: 0.2
+        }
+    },
+    
     // Iluminación (Configuración de 3 puntos para realismo)
     lighting: {
-        ambientIntensity: 0.1,       // Luz ambiental general para suavizar sombras
+        ambientIntensity: 0.1,       // Luz ambiental aumentada para mejor visibilidad
         ambientColor: 0xFFFFFF,      // Luz blanca para no teñir los colores
 
         // Luz Principal (Key Light) - La fuente de luz más fuerte
         keyLight: {
-            intensity: 0,          // Fuerte para crear reflejos definidos
+            intensity: 0.3,          // Activada para iluminar texturas
             color: 0xFFFFFF,         // Luz blanca pura
-            position: { x: 5, y: 5, z: 8 } // Posición frontal-superior derecha
+            position: { x: 2, y: 2, z: 8 } // Posición frontal-superior derecha
         },
 
         // Luz de Relleno (Fill Light) - Suaviza las sombras de la luz principal
         fillLight: {
-            intensity: 0.8,          // Menos intensa que la principal
+            intensity: 1,          // Aumentada para mejor iluminación
             color: 0xFFFFFF,         // Luz blanca
-            position: { x: -5, y: 3, z: 6 } // Posición opuesta a la principal
+            position: { x: -1, y: -3, z:6 } // Posición opuesta a la principal
         },
 
         // Luz de Contorno (Rim Light) - Separa el objeto del fondo
         rimLight: {
-            intensity: 1,          // Muy intensa para crear un borde brillante
+            intensity: 1,          // Aumentada para mejor separación
             color: 0xFFFFFF,         // Luz blanca
-            position: { x: 0, y: 2, z: -5 } // Detrás del objeto
+            position: { x: 10, y: 2, z: -5 } // Detrás del objeto
         }
     },
     
@@ -90,7 +109,7 @@ const CONFIG = {
     postProcessing: {
         enabled: true,
         bloom: {
-            strength: 1,    // Bloom más sutil
+            strength: 4,    // Bloom más sutil
             radius: 0.5,
             threshold: 1     // Solo áreas muy brillantes
         }
@@ -215,7 +234,7 @@ function showWebGLError() {
 function initScene() {
     // Crear escena
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x22c55e);  // Fondo verde energizante
+    scene.background = new THREE.Color(0x1a1a1a);  // Fondo oscuro neutro para resaltar texturas
     
     // Configurar cámara
     const aspect = window.innerWidth / window.innerHeight;
@@ -237,7 +256,7 @@ function initScene() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.performance.maxPixelRatio));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 3; // Aumentado para más brillo
+    renderer.toneMappingExposure = 1.2; // Ajustado para mejor balance con texturas
     
     // Optimizaciones adicionales para Chrome/Edge
     if (isChromeBased) {
@@ -256,23 +275,30 @@ function createCylinder() {
     const canRadius = CONFIG.cylinder.radiusTop;
 
 
-    // 1. Dividir el cuerpo en dos partes: Cilindro (etiqueta) y Cono (metal)
+    // 1. Dividir el cuerpo en tres partes: Cono superior, Cilindro (etiqueta), Cono inferior
     const bodyTopRadius = canRadius * 0.95;
+    const bodyBottomRadius = canRadius * 0.95;  // Radio para cono inferior
     const taperHeight = canHeight * 0.035;
-    const bodyMainHeight = canHeight - taperHeight;
+    const taperHeightBottom = canHeight * 0.035;  // Altura del cono inferior
+    const bodyMainHeight = canHeight - taperHeight - taperHeightBottom;  // Ajustar altura del cuerpo
     const segments = CONFIG.cylinder.radialSegments; // Usar config optimizada
 
-    // Parte 1.1: Cuerpo cilíndrico para la etiqueta
+    // Parte 1.1: Cuerpo cilíndrico para la etiqueta (ahora más corto)
     const labelGeometry = new THREE.CylinderGeometry(canRadius, canRadius, bodyMainHeight, segments, 3, true);
-    labelGeometry.translate(0, -taperHeight / 2.1, 0);
+    labelGeometry.translate(0, 0, 0);  // Centrado
 
-    // Parte 1.2: Sección cónica superior (metal) - Más segmentos verticales para suavizar transición
-    const coneGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 1, true);
-    coneGeometry.translate(0, bodyMainHeight / 2, 0);
+    // Parte 1.2: Sección cónica superior (metal)
+    const topConeGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 1, true);
+    topConeGeometry.translate(0, bodyMainHeight / 2 + taperHeight / 2, 0);
+
+    // Parte 1.3: Sección cónica inferior (metal) - NUEVA
+    const bottomConeGeometry = new THREE.CylinderGeometry(canRadius, bodyBottomRadius, taperHeightBottom, segments, 1, true);
+    bottomConeGeometry.translate(0, -(bodyMainHeight / 2 + taperHeightBottom / 2), 0);
 
     // Calcular normales automáticamente (más rápido que manual)
     labelGeometry.computeVertexNormals();
-    coneGeometry.computeVertexNormals();
+    topConeGeometry.computeVertexNormals();
+    bottomConeGeometry.computeVertexNormals();
 
     
     // Cargar textura
@@ -286,20 +312,20 @@ function createCylinder() {
             texture.wrapT = CONFIG.texture.wrapT;
             texture.repeat.set(CONFIG.texture.repeat.x, CONFIG.texture.repeat.y);
             
-            // --- MATERIALES OPTIMIZADOS SIN ENVIRONMENT MAP ---
-            // Material metálico simple (sin envMap para mejor rendimiento)
+            // --- MATERIALES CONFIGURABLES ---
+            // Material metálico simple (bordes, tapas, base)
             const metalMaterial = new THREE.MeshStandardMaterial({
                 color: 0xc0c0c0,      // Color plateado
-                metalness: 0.1,      // Valor unificado para consistencia
-                roughness: 0.1,      // Valor unificado para un acabado cohesivo
+                metalness: CONFIG.materials.metal.metalness,
+                roughness: CONFIG.materials.metal.roughness,
                 flatShading: false
             });
 
-            // Material para la etiqueta (optimizado)
+            // Material para la etiqueta principal (cuerpo cilíndrico)
             const material = new THREE.MeshStandardMaterial({
                 map: texture,
-                metalness: 0.1,      // Valor unificado para consistencia
-                roughness: 0.1,      // Valor unificado para un acabado cohesivo
+                metalness: CONFIG.materials.label.metalness,
+                roughness: CONFIG.materials.label.roughness,
                 side: THREE.DoubleSide
             });
             
@@ -318,22 +344,31 @@ function createCylinder() {
                 }
             );
             
-            // Asignar materiales a las dos partes del cuerpo
+            // Asignar materiales a las tres partes del cuerpo
             const labelMesh = new THREE.Mesh(labelGeometry, material); // Material con textura
-            const coneMesh = new THREE.Mesh(coneGeometry, metalMaterial); // Asignación inicial
+            const topConeMesh = new THREE.Mesh(topConeGeometry, metalMaterial); // Cono superior (metal)
+            const bottomConeMesh = new THREE.Mesh(bottomConeGeometry, metalMaterial); // Cono inferior (metal)
 
             canGroup.add(labelMesh);
-            canGroup.add(coneMesh);
+            canGroup.add(topConeMesh);
+            canGroup.add(bottomConeMesh);
 
             // Cargar la textura para la parte superior y aplicarla
             textureLoader.load(CONFIG.texture.topTexturePath, (topTexture) => {
-                const topConeMaterial = metalMaterial.clone();
-                topConeMaterial.map = topTexture;
-                coneMesh.material = topConeMaterial; // Reemplazar el material del cono
+                // Material configurable para la parte superior cónica
+                const topConeMaterial = new THREE.MeshStandardMaterial({
+                    map: topTexture,
+                    metalness: CONFIG.materials.topCone.metalness,  // Configurable para profundidad
+                    roughness: CONFIG.materials.topCone.roughness,  // Configurable para captar sombras
+                    side: THREE.DoubleSide
+                });
+                topConeMesh.material = topConeMaterial; // Reemplazar el material del cono superior
             });
 
             // 2. Bordes superior e inferior (Torus) - Geometría suavizada
             const rimSegments = Math.max(24, segments / 2);
+            
+            // Borde superior (entre cono superior y tapa)
             const topRimRadius = bodyTopRadius * 0.98;
             const topRimGeometry = new THREE.TorusGeometry(topRimRadius, 0.015, 16, rimSegments);
             const topRim = new THREE.Mesh(topRimGeometry, metalMaterial);
@@ -341,10 +376,11 @@ function createCylinder() {
             topRim.rotation.x = Math.PI / 2;
             canGroup.add(topRim);
 
-            const bottomRimRadius = canRadius * 0.97;
+            // Borde inferior (entre cono inferior y base)
+            const bottomRimRadius = bodyBottomRadius * 0.98;
             const bottomRimGeometry = new THREE.TorusGeometry(bottomRimRadius, 0.02, 16, rimSegments);
             const bottomRim = new THREE.Mesh(bottomRimGeometry, metalMaterial);
-            bottomRim.position.y = -canHeight / 2 + 0.01;
+            bottomRim.position.y = -canHeight / 2;
             bottomRim.rotation.x = Math.PI / 2;
             canGroup.add(bottomRim);
 
@@ -365,17 +401,18 @@ function createCylinder() {
             canGroup.add(topCap);
 
             // 4. Base de la lata con forma (LatheGeometry) - Geometría suavizada
-            const baseRadius = bottomRimRadius * 0;
-            const points = [];
+            const baseRadius = bottomRimRadius * 0.95;  // Ajustado para coincidir con el cono inferior
+            const bottomPoints = [];
             for (let i = 0; i <= 16; i++) {
                 const t = i / 16;
                 const y = -0.005 - Math.sin(t * Math.PI) * 0.01;
-                const x = Math.cos(t * Math.PI / 1) * baseRadius;
-                points.push(new THREE.Vector2(x, y));
+                const x = t * baseRadius;
+                bottomPoints.push(new THREE.Vector2(x, y));
             }
-            const baseGeometry = new THREE.LatheGeometry(points.reverse(), latheSegments);
+            const baseGeometry = new THREE.LatheGeometry(bottomPoints, latheSegments);
             const bottomBase = new THREE.Mesh(baseGeometry, metalMaterial);
-            bottomBase.position.y = -canHeight / 2 + 0.01;
+            bottomBase.position.y = -canHeight / 2;
+            bottomBase.rotation.x = Math.PI;  // Invertir para que apunte hacia abajo
             canGroup.add(bottomBase);
 
             // Asignar el grupo completo a la variable cylinder
