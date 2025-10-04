@@ -126,22 +126,26 @@ function detectBrowserAndOptimize() {
     isChromeBased = userAgent.includes('chrome') || userAgent.includes('edge') || userAgent.includes('chromium');
     
     if (isChromeBased) {
-        // Optimizaciones específicas para Chrome/Edge
-        CONFIG.cylinder.radialSegments = Math.min(CONFIG.cylinder.radialSegments, 64); // Reducir geometría
-        CONFIG.performance.maxPixelRatio = Math.min(CONFIG.performance.maxPixelRatio, 1.5); // Limitar pixel ratio
+        // Optimizaciones agresivas para Chrome/Edge
+        CONFIG.cylinder.radialSegments = Math.min(CONFIG.cylinder.radialSegments, 48); // Geometría más simple
+        CONFIG.cylinder.heightSegments = Math.min(CONFIG.cylinder.heightSegments, 1); // Reducir segmentos verticales
+        CONFIG.performance.maxPixelRatio = Math.min(CONFIG.performance.maxPixelRatio, 1.2); // Pixel ratio más bajo
+        
+        // Desactivar efectos costosos inmediatamente en Chrome
+        CONFIG.postProcessing.enabled = false;
+        bloomEnabled = false;
+        
+        // Forzar configuración de bajo rendimiento
+        CONFIG.animation.smoothingFactor = 0.15; // Animación más rápida
         
         // Desactivar backdrop-filters inmediatamente en Chrome/Edge
         setTimeout(() => {
             disableBackdropFilters();
-        }, 100); // Pequeño delay para que el DOM esté listo
+        }, 100);
         
-        // Desactivar bloom en Chrome si el rendimiento es bajo
-        if (navigator.hardwareConcurrency <= 4) {
-            CONFIG.postProcessing.enabled = false;
-            bloomEnabled = false;
-        }
-        
-        console.log('🔧 Optimizaciones aplicadas para Chrome/Edge');
+        console.log('🔧 Optimizaciones agresivas aplicadas para Chrome/Edge');
+        console.log('📊 Segmentos del cilindro reducidos a:', CONFIG.cylinder.radialSegments);
+        console.log('📊 Post-procesamiento desactivado para mejor rendimiento');
     }
 }
 
@@ -217,27 +221,24 @@ function showWebGLError() {
 function initScene() {
     // Crear escena
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x000000);  // Fondo negro para mejor contraste
+    scene.background = new THREE.Color(0x22c55e);  // Fondo verde energizante
     
     // Configurar cámara
     const aspect = window.innerWidth / window.innerHeight;
     camera = new THREE.PerspectiveCamera(45, aspect, 0.1, 1000);
     camera.position.set(0, 0, 5);
     camera.lookAt(0, 0, 0);
-    
     // Configurar renderer con optimizaciones específicas
     const canvas = document.getElementById('webgl-canvas');
     renderer = new THREE.WebGLRenderer({
         canvas: canvas,
-        antialias: CONFIG.performance.antialias,
-        alpha: CONFIG.performance.alpha,
-        powerPreference: CONFIG.performance.powerPreference,
-        stencil: CONFIG.performance.stencil,
+        antialias: isChromeBased ? false : CONFIG.performance.antialias, // Sin antialiasing en Chrome
+        alpha: false,
+        powerPreference: isChromeBased ? 'high-performance' : CONFIG.performance.powerPreference,
+        stencil: false,
         depth: CONFIG.performance.depth,
-        preserveDrawingBuffer: CONFIG.performance.preserveDrawingBuffer,
-        failIfMajorPerformanceCaveat: CONFIG.performance.failIfMajorPerformanceCaveat,
-        premultipliedAlpha: CONFIG.performance.premultipliedAlpha,
-        desynchronized: CONFIG.performance.desynchronized
+        logarithmicDepthBuffer: false, // Desactivar para mejor rendimiento
+        preserveDrawingBuffer: false // No preservar buffer
     });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.performance.maxPixelRatio));
@@ -545,25 +546,30 @@ function animate() {
     if (frameCount % 60 === 0 && isChromeBased && adaptiveQuality) {
         const fps = 1000 / deltaTime;
         
-        if (fps < 45) {
-            // Rendimiento bajo: reducir calidad progresivamente
-            if (!backdropFiltersDisabled) {
-                disableBackdropFilters();
-            } else if (CONFIG.postProcessing.enabled) {
-                CONFIG.postProcessing.enabled = false;
-                bloomEnabled = false;
-                console.log('⚡ Bloom desactivado para mejorar rendimiento');
+        // En Chrome, ser más agresivo con las optimizaciones
+        if (fps < 50) {
+            // Reducir aún más la geometría si es necesario
+            if (CONFIG.cylinder.radialSegments > 32) {
+                CONFIG.cylinder.radialSegments = 32;
+                console.log('⚡ Geometría reducida a 32 segmentos para mejorar rendimiento');
             }
-        } else if (fps > 55) {
-            // Buen rendimiento: restaurar calidad progresivamente
-            if (!CONFIG.postProcessing.enabled) {
-                CONFIG.postProcessing.enabled = true;
-                bloomEnabled = true;
-                console.log('✨ Bloom reactivado - buen rendimiento detectado');
-            } else if (backdropFiltersDisabled && fps > 58) {
-                // Solo reactivar backdrop-filters con muy buen rendimiento
-                enableBackdropFilters();
+            
+            // Aumentar el smoothing factor para animaciones más rápidas
+            if (CONFIG.animation.smoothingFactor < 0.2) {
+                CONFIG.animation.smoothingFactor = 0.2;
+                console.log('⚡ Animación acelerada para mejorar rendimiento');
             }
+        } else if (fps > 58) {
+            // Solo restaurar si el rendimiento es excelente
+            if (CONFIG.cylinder.radialSegments < 48 && fps > 60) {
+                CONFIG.cylinder.radialSegments = 48;
+                console.log('✨ Geometría restaurada - excelente rendimiento detectado');
+            }
+        }
+        
+        // Log de rendimiento cada 5 segundos
+        if (frameCount % 300 === 0) {
+            console.log(`📊 FPS promedio: ${fps.toFixed(1)} | Segmentos: ${CONFIG.cylinder.radialSegments}`);
         }
     }
     
