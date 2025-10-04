@@ -34,7 +34,7 @@ const CONFIG = {
         radiusBottom: 0.45,
         height: 1.8,          // Más alta
         radialSegments: 64,  // Optimizado para rendimiento
-        heightSegments: 3,    // Reducido para mejor rendimiento
+        heightSegments: 16,    // Reducido para mejor rendimiento
         openEnded: false,
         // Posición inicial del cilindro (posición 7 en escala 1-10)
         // Escala 1-10 mapeada a coordenadas: 1=-4.8, 2=-3.6, 3=-2.4, 4=-1.2, 5=0, 6=1.2, 7=2.4, 8=3.6, 9=4.8, 10=6.0
@@ -59,13 +59,31 @@ const CONFIG = {
         wrapT: THREE.ClampToEdgeWrapping
     },
     
-    // Iluminación (tema verde energizante para XGO)
+    // Iluminación (Configuración de 3 puntos para realismo)
     lighting: {
-        ambientIntensity: .1,        // Balanceada para colores vibrantes
-        ambientColor: 0xe8f5e9,        // Verde muy claro
-        directionalIntensity: 1.2,     // Resalta el producto
-        directionalColor: 0xe8f5e9,    // Amarillo-verde suave
-        directionalPosition: { x: 8, y: 5, z: 5 }
+        ambientIntensity: 0.1,       // Luz ambiental general para suavizar sombras
+        ambientColor: 0xFFFFFF,      // Luz blanca para no teñir los colores
+
+        // Luz Principal (Key Light) - La fuente de luz más fuerte
+        keyLight: {
+            intensity: 0,          // Fuerte para crear reflejos definidos
+            color: 0xFFFFFF,         // Luz blanca pura
+            position: { x: 5, y: 5, z: 8 } // Posición frontal-superior derecha
+        },
+
+        // Luz de Relleno (Fill Light) - Suaviza las sombras de la luz principal
+        fillLight: {
+            intensity: 0.8,          // Menos intensa que la principal
+            color: 0xFFFFFF,         // Luz blanca
+            position: { x: -5, y: 3, z: 6 } // Posición opuesta a la principal
+        },
+
+        // Luz de Contorno (Rim Light) - Separa el objeto del fondo
+        rimLight: {
+            intensity: 1,          // Muy intensa para crear un borde brillante
+            color: 0xFFFFFF,         // Luz blanca
+            position: { x: 0, y: 2, z: -5 } // Detrás del objeto
+        }
     },
     
     // Post-procesamiento (reducido para look más limpio)
@@ -266,17 +284,17 @@ function createCylinder() {
 
 
     // 1. Dividir el cuerpo en dos partes: Cilindro (etiqueta) y Cono (metal)
-    const bodyTopRadius = canRadius * 0.85;
-    const taperHeight = canHeight * 0.035;
+    const bodyTopRadius = canRadius * 0.95;
+    const taperHeight = canHeight * 0.025;
     const bodyMainHeight = canHeight - taperHeight;
     const segments = CONFIG.cylinder.radialSegments; // Usar config optimizada
 
     // Parte 1.1: Cuerpo cilíndrico para la etiqueta
-    const labelGeometry = new THREE.CylinderGeometry(canRadius, canRadius, bodyMainHeight, segments, 1, true);
-    labelGeometry.translate(0, -taperHeight / 2, 0);
+    const labelGeometry = new THREE.CylinderGeometry(canRadius, canRadius, bodyMainHeight, segments, 3, true);
+    labelGeometry.translate(0, -taperHeight / 2.1, 0);
 
-    // Parte 1.2: Sección cónica superior (metal)
-    const coneGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 1, true);
+    // Parte 1.2: Sección cónica superior (metal) - Más segmentos verticales para suavizar transición
+    const coneGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 4, true);
     coneGeometry.translate(0, bodyMainHeight / 2, 0);
 
     // Calcular normales automáticamente (más rápido que manual)
@@ -298,17 +316,17 @@ function createCylinder() {
             // --- MATERIALES OPTIMIZADOS SIN ENVIRONMENT MAP ---
             // Material metálico simple (sin envMap para mejor rendimiento)
             const metalMaterial = new THREE.MeshStandardMaterial({
-                color: 0xc0c0c0,      // Color plateado más claro
-                metalness: 0.15,
-                roughness: 0.05,
+                color: 0xc0c0c0,      // Color plateado
+                metalness: 0.1,      // Valor unificado para consistencia
+                roughness: 0.1,      // Valor unificado para un acabado cohesivo
                 flatShading: false
             });
 
             // Material para la etiqueta (optimizado)
             const material = new THREE.MeshStandardMaterial({
                 map: texture,
-                metalness: 0.1,      // Menos metálico para mejor rendimiento
-                roughness: 0.1,
+                metalness: 0.1,      // Valor unificado para consistencia
+                roughness: 0.1,      // Valor unificado para un acabado cohesivo
                 side: THREE.DoubleSide
             });
             
@@ -341,28 +359,28 @@ function createCylinder() {
                 coneMesh.material = topConeMaterial; // Reemplazar el material del cono
             });
 
-            // 2. Bordes superior e inferior (Torus) - Geometría optimizada
-            const rimSegments = Math.max(16, segments / 2);
+            // 2. Bordes superior e inferior (Torus) - Geometría suavizada
+            const rimSegments = Math.max(24, segments / 2);
             const topRimRadius = bodyTopRadius * 0.98;
-            const topRimGeometry = new THREE.TorusGeometry(topRimRadius, 0.015, 8, rimSegments);
+            const topRimGeometry = new THREE.TorusGeometry(topRimRadius, 0.015, 16, rimSegments);
             const topRim = new THREE.Mesh(topRimGeometry, metalMaterial);
             topRim.position.y = canHeight / 2;
             topRim.rotation.x = Math.PI / 2;
             canGroup.add(topRim);
 
             const bottomRimRadius = canRadius * 0.989;
-            const bottomRimGeometry = new THREE.TorusGeometry(bottomRimRadius, 0.02, 8, rimSegments);
+            const bottomRimGeometry = new THREE.TorusGeometry(bottomRimRadius, 0.02, 16, rimSegments);
             const bottomRim = new THREE.Mesh(bottomRimGeometry, metalMaterial);
             bottomRim.position.y = -canHeight / 2 + 0.01;
             bottomRim.rotation.x = Math.PI / 2;
             canGroup.add(bottomRim);
 
-            // 3. Tapa superior con forma (LatheGeometry) - Geometría optimizada
-            const latheSegments = Math.max(16, segments / 2);
+            // 3. Tapa superior con forma (LatheGeometry) - Geometría suavizada
+            const latheSegments = Math.max(32, segments / 2);
             const topCapRadius = topRimRadius * 0.95;
             const topPoints = [];
-            for (let i = 0; i <= 8; i++) {
-                const t = i / 8;
+            for (let i = 0; i <= 16; i++) {
+                const t = i / 16;
                 const y = Math.sin(t * Math.PI * 0.5) * 0.02 + Math.cos(t * Math.PI) * 0.01;
                 const x = t * topCapRadius;
                 topPoints.push(new THREE.Vector2(x, y));
@@ -373,11 +391,11 @@ function createCylinder() {
             topCap.rotation.x = Math.PI;
             canGroup.add(topCap);
 
-            // 4. Base de la lata con forma (LatheGeometry) - Geometría optimizada
+            // 4. Base de la lata con forma (LatheGeometry) - Geometría suavizada
             const baseRadius = bottomRimRadius * 0.98;
             const points = [];
-            for (let i = 0; i <= 8; i++) {
-                const t = i / 8;
+            for (let i = 0; i <= 16; i++) {
+                const t = i / 16;
                 const y = -0.005 - Math.sin(t * Math.PI) * 0.04;
                 const x = Math.cos(t * Math.PI / 2) * baseRadius;
                 points.push(new THREE.Vector2(x, y));
@@ -431,25 +449,48 @@ function createCylinder() {
  * Configura la iluminación de la escena
  */
 function setupLighting() {
-    // Luz ambiental
+    // 1. Luz Ambiental: Iluminación general y suave
     const ambientLight = new THREE.AmbientLight(
         CONFIG.lighting.ambientColor,
         CONFIG.lighting.ambientIntensity
     );
     scene.add(ambientLight);
-    
-    // Luz direccional principal (key light)
-    const directionalLight = new THREE.DirectionalLight(
-        CONFIG.lighting.directionalColor,
-        CONFIG.lighting.directionalIntensity
+
+    // 2. Luz Principal (Key Light): La fuente de luz dominante
+    const keyLight = new THREE.DirectionalLight(
+        CONFIG.lighting.keyLight.color,
+        CONFIG.lighting.keyLight.intensity
     );
-    directionalLight.position.set(
-        CONFIG.lighting.directionalPosition.x,
-        CONFIG.lighting.directionalPosition.y,
-        CONFIG.lighting.directionalPosition.z
+    keyLight.position.set(
+        CONFIG.lighting.keyLight.position.x,
+        CONFIG.lighting.keyLight.position.y,
+        CONFIG.lighting.keyLight.position.z
     );
-    scene.add(directionalLight);
-    
+    scene.add(keyLight);
+
+    // 3. Luz de Relleno (Fill Light): Suaviza las sombras creadas por la Key Light
+    const fillLight = new THREE.DirectionalLight(
+        CONFIG.lighting.fillLight.color,
+        CONFIG.lighting.fillLight.intensity
+    );
+    fillLight.position.set(
+        CONFIG.lighting.fillLight.position.x,
+        CONFIG.lighting.fillLight.position.y,
+        CONFIG.lighting.fillLight.position.z
+    );
+    scene.add(fillLight);
+
+    // 4. Luz de Contorno (Rim Light): Crea un borde brillante para separar del fondo
+    const rimLight = new THREE.DirectionalLight(
+        CONFIG.lighting.rimLight.color,
+        CONFIG.lighting.rimLight.intensity
+    );
+    rimLight.position.set(
+        CONFIG.lighting.rimLight.position.x,
+        CONFIG.lighting.rimLight.position.y,
+        CONFIG.lighting.rimLight.position.z
+    );
+    scene.add(rimLight);
 }
 
 /**
