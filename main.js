@@ -33,8 +33,8 @@ const CONFIG = {
         radiusTop: 0.45,      // Más delgada
         radiusBottom: 0.45,
         height: 1.8,          // Más alta
-        radialSegments: 32,  // Mayor número = superficie más suave (aumentado para bordes suaves)
-        heightSegments: 5,
+        radialSegments: 64,  // Optimizado para rendimiento
+        heightSegments: 3,    // Reducido para mejor rendimiento
         openEnded: false,
         // Posición inicial del cilindro (posición 7 en escala 1-10)
         // Escala 1-10 mapeada a coordenadas: 1=-4.8, 2=-3.6, 3=-2.4, 4=-1.2, 5=0, 6=1.2, 7=2.4, 8=3.6, 9=4.8, 10=6.0
@@ -45,7 +45,7 @@ const CONFIG = {
     animation: {
         rotationRange: -Math.PI * 2,  // Rotación total en radianes (negativo = sentido contrario)
         translateAmount: 4.8,         // Desplazamiento horizontal total (de pos 7 a pos 3 = 4.8 unidades)
-        smoothingFactor: 0.09,        // Factor de suavizado (lerp): menor = más suave
+        smoothingFactor: 0.12,        // Factor de suavizado (lerp): ajustado para mejor rendimiento
         autoRotateSpeed: 0.001        // Velocidad de auto-rotación cuando está habilitada
     },
     
@@ -53,7 +53,7 @@ const CONFIG = {
     texture: {
         path: 'assets/texture.jpg',
         topTexturePath: 'assets/top_texture.jpg', // Textura para la parte cónica superior
-        normalMapPath: 'assets/normal.jpg',  // Opcional
+        normalMapPath: 'assets/normal.png',  // Opcional
         repeat: { x: 1, y: 1 },
         wrapS: THREE.RepeatWrapping,
         wrapT: THREE.ClampToEdgeWrapping
@@ -61,20 +61,20 @@ const CONFIG = {
     
     // Iluminación (tema verde energizante para XGO)
     lighting: {
-        ambientIntensity: 0.6,        // Balanceada para colores vibrantes
+        ambientIntensity: .1,        // Balanceada para colores vibrantes
         ambientColor: 0xe8f5e9,        // Verde muy claro
         directionalIntensity: 1.2,     // Resalta el producto
-        directionalColor: 0xf1f8e9,    // Amarillo-verde suave
-        directionalPosition: { x: 5, y: 5, z: 5 }
+        directionalColor: 0xe8f5e9,    // Amarillo-verde suave
+        directionalPosition: { x: 8, y: 5, z: 5 }
     },
     
     // Post-procesamiento (reducido para look más limpio)
     postProcessing: {
         enabled: true,
         bloom: {
-            strength: 0.15,    // Bloom más sutil
-            radius: 0.3,
-            threshold: 0.9     // Solo áreas muy brillantes
+            strength: 1,    // Bloom más sutil
+            radius: 0.5,
+            threshold: 1     // Solo áreas muy brillantes
         }
     },
     
@@ -115,6 +115,10 @@ let lastFrameTime = 0;
 let adaptiveQuality = true;
 let backdropFiltersDisabled = false;
 
+// Variables para throttling de scroll
+let scrollTicking = false;
+let lastScrollUpdate = 0;
+
 // ============================================================================
 // INICIALIZACIÓN
 // ============================================================================
@@ -125,28 +129,26 @@ let backdropFiltersDisabled = false;
 function detectBrowserAndOptimize() {
     const userAgent = navigator.userAgent.toLowerCase();
     isChromeBased = userAgent.includes('chrome') || userAgent.includes('edge') || userAgent.includes('chromium');
+    const isMobile = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(userAgent);
     
-    if (isChromeBased) {
-        // Optimizaciones agresivas para Chrome/Edge
-        CONFIG.cylinder.radialSegments = Math.min(CONFIG.cylinder.radialSegments, 48); // Geometría más simple
-        CONFIG.cylinder.heightSegments = Math.min(CONFIG.cylinder.heightSegments, 1); // Reducir segmentos verticales
-        CONFIG.performance.maxPixelRatio = Math.min(CONFIG.performance.maxPixelRatio, 1.2); // Pixel ratio más bajo
-        
-        // Desactivar efectos costosos inmediatamente en Chrome
-        CONFIG.postProcessing.enabled = false;
-        bloomEnabled = false;
-        
-        // Forzar configuración de bajo rendimiento
-        CONFIG.animation.smoothingFactor = 0.15; // Animación más rápida
-        
-        // Desactivar backdrop-filters inmediatamente en Chrome/Edge
-        setTimeout(() => {
-            disableBackdropFilters();
-        }, 100);
-        
-        console.log('🔧 Optimizaciones agresivas aplicadas para Chrome/Edge');
-        console.log('📊 Segmentos del cilindro reducidos a:', CONFIG.cylinder.radialSegments);
-        console.log('📊 Post-procesamiento desactivado para mejor rendimiento');
+    // Optimizaciones universales
+    CONFIG.postProcessing.enabled = false; // Desactivar bloom para mejor rendimiento
+    bloomEnabled = false;
+    
+    if (isMobile) {
+        // Configuración agresiva para móviles
+        CONFIG.cylinder.radialSegments = 24;
+        CONFIG.cylinder.heightSegments = 1;
+        CONFIG.performance.maxPixelRatio = 1;
+        CONFIG.animation.smoothingFactor = 0.18;
+        console.log('📱 Optimizaciones móviles aplicadas');
+    } else if (isChromeBased) {
+        // Optimizaciones para Chrome/Edge desktop
+        CONFIG.cylinder.radialSegments = 32;
+        CONFIG.cylinder.heightSegments = 1;
+        CONFIG.performance.maxPixelRatio = 1.5;
+        CONFIG.animation.smoothingFactor = 0.12;
+        console.log('🔧 Optimizaciones Chrome/Edge aplicadas');
     }
 }
 
@@ -265,9 +267,9 @@ function createCylinder() {
 
     // 1. Dividir el cuerpo en dos partes: Cilindro (etiqueta) y Cono (metal)
     const bodyTopRadius = canRadius * 0.85;
-    const taperHeight = canHeight * 0.03;
+    const taperHeight = canHeight * 0.035;
     const bodyMainHeight = canHeight - taperHeight;
-    const segments = 64;
+    const segments = CONFIG.cylinder.radialSegments; // Usar config optimizada
 
     // Parte 1.1: Cuerpo cilíndrico para la etiqueta
     const labelGeometry = new THREE.CylinderGeometry(canRadius, canRadius, bodyMainHeight, segments, 1, true);
@@ -277,41 +279,9 @@ function createCylinder() {
     const coneGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 1, true);
     coneGeometry.translate(0, bodyMainHeight / 2, 0);
 
-    // --- Suavizado de Normales en la Unión (Implementación Correcta) ---
-    const seamNormalY = taperHeight;
-    const seamNormalX = canRadius - bodyTopRadius;
-
-    const normalAttrCyl = labelGeometry.attributes.normal;
-    const posAttrCyl = labelGeometry.attributes.position;
-    const normalAttrCone = coneGeometry.attributes.normal;
-    const posAttrCone = coneGeometry.attributes.position;
-
-    // Suavizar normales del borde superior del cilindro
-    for (let i = 0; i < posAttrCyl.count; i++) {
-        const y = posAttrCyl.getY(i);
-        if (Math.abs(y - bodyMainHeight / 2) < 0.001) {
-            const x = posAttrCyl.getX(i);
-            const z = posAttrCyl.getZ(i);
-            const radialNormal = new THREE.Vector3(x, 0, z).normalize();
-            const smoothNormal = new THREE.Vector3(radialNormal.x * seamNormalY, seamNormalX, radialNormal.z * seamNormalY).normalize();
-            normalAttrCyl.setXYZ(i, smoothNormal.x, smoothNormal.y, smoothNormal.z);
-        }
-    }
-
-    // Suavizar normales del borde inferior del cono
-    for (let i = 0; i < posAttrCone.count; i++) {
-        const y = posAttrCone.getY(i);
-        if (Math.abs(y - (-taperHeight / 2)) < 0.001) {
-            const x = posAttrCone.getX(i);
-            const z = posAttrCone.getZ(i);
-            const radialNormal = new THREE.Vector3(x, 0, z).normalize();
-            const smoothNormal = new THREE.Vector3(radialNormal.x * seamNormalY, seamNormalX, radialNormal.z * seamNormalY).normalize();
-            normalAttrCone.setXYZ(i, smoothNormal.x, smoothNormal.y, smoothNormal.z);
-        }
-    }
-
-    normalAttrCyl.needsUpdate = true;
-    normalAttrCone.needsUpdate = true;
+    // Calcular normales automáticamente (más rápido que manual)
+    labelGeometry.computeVertexNormals();
+    coneGeometry.computeVertexNormals();
 
     
     // Cargar textura
@@ -325,32 +295,20 @@ function createCylinder() {
             texture.wrapT = CONFIG.texture.wrapT;
             texture.repeat.set(CONFIG.texture.repeat.x, CONFIG.texture.repeat.y);
             
-            // --- MEJORA DE MATERIAL ---
-            // 1. Cargar el mapa de entorno para reflejos metálicos
-            const cubeTextureLoader = new THREE.CubeTextureLoader();
-            const envMap = cubeTextureLoader.load([
-                'https://threejs.org/examples/textures/cube/pisa/px.png',
-                'https://threejs.org/examples/textures/cube/pisa/nx.png',
-                'https://threejs.org/examples/textures/cube/pisa/py.png',
-                'https://threejs.org/examples/textures/cube/pisa/ny.png',
-                'https://threejs.org/examples/textures/cube/pisa/pz.png',
-                'https://threejs.org/examples/textures/cube/pisa/nz.png'
-            ]);
-
-            // Material metálico para las partes sin etiqueta (ahora con reflejos)
+            // --- MATERIALES OPTIMIZADOS SIN ENVIRONMENT MAP ---
+            // Material metálico simple (sin envMap para mejor rendimiento)
             const metalMaterial = new THREE.MeshStandardMaterial({
-                color: 0xb0b0b0,      // Color plateado
-                metalness: 0.95,
-                roughness: 0.15,
-                envMap: envMap        // <-- AÑADIDO: Reflejos para el metal
+                color: 0xc0c0c0,      // Color plateado más claro
+                metalness: 0.15,
+                roughness: 0.05,
+                flatShading: false
             });
 
-            // 2. Crear material con propiedades metálicas y mapa de entorno
+            // Material para la etiqueta (optimizado)
             const material = new THREE.MeshStandardMaterial({
-                map: texture,       // La textura de tu etiqueta
-                metalness: 0.9,     // Mucho más metálico
-                roughness: 0.2,     // Más pulido para reflejos nítidos
-                envMap: envMap,     // El mapa de entorno para los reflejos
+                map: texture,
+                metalness: 0.1,      // Menos metálico para mejor rendimiento
+                roughness: 0.1,
                 side: THREE.DoubleSide
             });
             
@@ -383,46 +341,48 @@ function createCylinder() {
                 coneMesh.material = topConeMaterial; // Reemplazar el material del cono
             });
 
-            // 2. Bordes superior e inferior (Torus) - Ajustados a la nueva forma
+            // 2. Bordes superior e inferior (Torus) - Geometría optimizada
+            const rimSegments = Math.max(16, segments / 2);
             const topRimRadius = bodyTopRadius * 0.98;
-            const topRimGeometry = new THREE.TorusGeometry(topRimRadius, 0.015, 16, 64);
+            const topRimGeometry = new THREE.TorusGeometry(topRimRadius, 0.015, 8, rimSegments);
             const topRim = new THREE.Mesh(topRimGeometry, metalMaterial);
             topRim.position.y = canHeight / 2;
             topRim.rotation.x = Math.PI / 2;
             canGroup.add(topRim);
 
-            const bottomRimRadius = canRadius * 0.98;
-            const bottomRimGeometry = new THREE.TorusGeometry(bottomRimRadius, 0.02, 16, 64);
+            const bottomRimRadius = canRadius * 0.989;
+            const bottomRimGeometry = new THREE.TorusGeometry(bottomRimRadius, 0.02, 8, rimSegments);
             const bottomRim = new THREE.Mesh(bottomRimGeometry, metalMaterial);
             bottomRim.position.y = -canHeight / 2 + 0.01;
             bottomRim.rotation.x = Math.PI / 2;
             canGroup.add(bottomRim);
 
-            // 3. Tapa superior con forma (LatheGeometry) - Ajustada al nuevo radio
+            // 3. Tapa superior con forma (LatheGeometry) - Geometría optimizada
+            const latheSegments = Math.max(16, segments / 2);
             const topCapRadius = topRimRadius * 0.95;
             const topPoints = [];
-            for (let i = 0; i <= 10; i++) {
-                const t = i / 10;
+            for (let i = 0; i <= 8; i++) {
+                const t = i / 8;
                 const y = Math.sin(t * Math.PI * 0.5) * 0.02 + Math.cos(t * Math.PI) * 0.01;
                 const x = t * topCapRadius;
                 topPoints.push(new THREE.Vector2(x, y));
             }
-            const topCapGeometry = new THREE.LatheGeometry(topPoints, 32);
+            const topCapGeometry = new THREE.LatheGeometry(topPoints, latheSegments);
             const topCap = new THREE.Mesh(topCapGeometry, metalMaterial);
             topCap.position.y = canHeight / 2;
-            topCap.rotation.x = Math.PI; // Invertir para que apunte hacia arriba
+            topCap.rotation.x = Math.PI;
             canGroup.add(topCap);
 
-            // 4. Base de la lata con forma (LatheGeometry) - Ajustada al nuevo radio
+            // 4. Base de la lata con forma (LatheGeometry) - Geometría optimizada
             const baseRadius = bottomRimRadius * 0.98;
             const points = [];
-            for (let i = 0; i <= 10; i++) {
-                const t = i / 10;
+            for (let i = 0; i <= 8; i++) {
+                const t = i / 8;
                 const y = -0.005 - Math.sin(t * Math.PI) * 0.04;
                 const x = Math.cos(t * Math.PI / 2) * baseRadius;
                 points.push(new THREE.Vector2(x, y));
             }
-            const baseGeometry = new THREE.LatheGeometry(points.reverse(), 32);
+            const baseGeometry = new THREE.LatheGeometry(points.reverse(), latheSegments);
             const bottomBase = new THREE.Mesh(baseGeometry, metalMaterial);
             bottomBase.position.y = -canHeight / 2 + 0.01;
             canGroup.add(bottomBase);
@@ -490,15 +450,6 @@ function setupLighting() {
     );
     scene.add(directionalLight);
     
-    // Luz de relleno suave
-    const fillLight = new THREE.DirectionalLight(0xffffff, 0.3);
-    fillLight.position.set(-3, 0, -3);
-    scene.add(fillLight);
-    
-    // Luz trasera (rim light) para contorno
-    const rimLight = new THREE.DirectionalLight(0x88ccff, 0.5);
-    rimLight.position.set(0, 2, -5);
-    scene.add(rimLight);
 }
 
 /**
@@ -627,10 +578,16 @@ function updateScrollAnimation() {
 }
 
 /**
- * Maneja el evento de scroll
+ * Maneja el evento de scroll con throttling optimizado
  */
 function handleScroll() {
-    updateScrollAnimation();
+    if (!scrollTicking) {
+        requestAnimationFrame(() => {
+            updateScrollAnimation();
+            scrollTicking = false;
+        });
+        scrollTicking = true;
+    }
 }
 
 /**
@@ -653,47 +610,12 @@ function handleTouchMove(e) {
 // ============================================================================
 
 /**
- * Loop principal de animación con optimizaciones de rendimiento
+ * Loop principal de animación optimizado
  */
 function animate() {
     requestAnimationFrame(animate);
     
-    // Monitoreo de rendimiento adaptativo
-    const currentTime = performance.now();
-    const deltaTime = currentTime - lastFrameTime;
-    lastFrameTime = currentTime;
     frameCount++;
-    
-    // Ajuste adaptativo de calidad cada 60 frames
-    if (frameCount % 60 === 0 && isChromeBased && adaptiveQuality) {
-        const fps = 1000 / deltaTime;
-        
-        // En Chrome, ser más agresivo con las optimizaciones
-        if (fps < 50) {
-            // Reducir aún más la geometría si es necesario
-            if (CONFIG.cylinder.radialSegments > 32) {
-                CONFIG.cylinder.radialSegments = 32;
-                console.log('⚡ Geometría reducida a 32 segmentos para mejorar rendimiento');
-            }
-            
-            // Aumentar el smoothing factor para animaciones más rápidas
-            if (CONFIG.animation.smoothingFactor < 0.2) {
-                CONFIG.animation.smoothingFactor = 0.2;
-                console.log('⚡ Animación acelerada para mejorar rendimiento');
-            }
-        } else if (fps > 58) {
-            // Solo restaurar si el rendimiento es excelente
-            if (CONFIG.cylinder.radialSegments < 48 && fps > 60) {
-                CONFIG.cylinder.radialSegments = 48;
-                console.log('✨ Geometría restaurada - excelente rendimiento detectado');
-            }
-        }
-        
-        // Log de rendimiento cada 5 segundos
-        if (frameCount % 300 === 0) {
-            console.log(`📊 FPS promedio: ${fps.toFixed(1)} | Segmentos: ${CONFIG.cylinder.radialSegments}`);
-        }
-    }
     
     if (cylinder) {
         // Aplicar suavizado (lerp) a la rotación
@@ -718,17 +640,8 @@ function animate() {
         }
     }
     
-    // Renderizar con o sin post-procesamiento
-    if (composer && bloomEnabled && CONFIG.postProcessing.enabled) {
-        composer.render();
-    } else {
-        renderer.render(scene, camera);
-    }
-    
-    // Reset manual de stats en Chrome para evitar memory leaks
-    if (isChromeBased && frameCount % 120 === 0) {
-        renderer.info.reset();
-    }
+    // Renderizar directamente (sin post-procesamiento para mejor rendimiento)
+    renderer.render(scene, camera);
 }
 
 // ============================================================================
