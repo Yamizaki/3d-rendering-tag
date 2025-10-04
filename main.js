@@ -30,9 +30,9 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 const CONFIG = {
     // Geometría del cilindro
     cylinder: {
-        radiusTop: .5,
-        radiusBottom: .5,
-        height: 2,
+        radiusTop: 0.48,      // Más delgada
+        radiusBottom: 0.48,
+        height: 2.4,          // Más alta
         radialSegments: 96,  // Mayor número = superficie más suave (aumentado para bordes suaves)
         heightSegments: 1,
         openEnded: false,
@@ -52,6 +52,7 @@ const CONFIG = {
     // Textura
     texture: {
         path: 'assets/texture.jpg',
+        topTexturePath: 'assets/top_texture.jpg', // Textura para la parte cónica superior
         normalMapPath: 'assets/normal.jpg',  // Opcional
         repeat: { x: 1, y: 1 },
         wrapS: THREE.RepeatWrapping,
@@ -243,7 +244,7 @@ function initScene() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.performance.maxPixelRatio));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1;
+    renderer.toneMappingExposure = 3; // Aumentado para más brillo
     
     // Optimizaciones adicionales para Chrome/Edge
     if (isChromeBased) {
@@ -261,23 +262,56 @@ function createCylinder() {
     const canHeight = CONFIG.cylinder.height;
     const canRadius = CONFIG.cylinder.radiusTop;
 
-    // Material metálico para las partes sin etiqueta (bordes y tapas)
-    const metalMaterial = new THREE.MeshStandardMaterial({
-        color: 0xb0b0b0, // Color plateado
-        metalness: 0.95,
-        roughness: 0.15,
-    });
 
-    // 1. Cuerpo principal de la lata (con la etiqueta)
-    // Se hace un poco más corto para dar espacio a los bordes
-    const bodyGeometry = new THREE.CylinderGeometry(
-        canRadius * 0.99, // Un poco más delgado que los bordes
-        canRadius * 0.99,
-        canHeight - 0.05, // Altura ajustada
-        CONFIG.cylinder.radialSegments,
-        CONFIG.cylinder.heightSegments,
-        true // Abierto en los extremos
-    );
+    // 1. Dividir el cuerpo en dos partes: Cilindro (etiqueta) y Cono (metal)
+    const bodyTopRadius = canRadius * 0.85;
+    const taperHeight = canHeight * 0.03;
+    const bodyMainHeight = canHeight - taperHeight;
+    const segments = 64;
+
+    // Parte 1.1: Cuerpo cilíndrico para la etiqueta
+    const labelGeometry = new THREE.CylinderGeometry(canRadius, canRadius, bodyMainHeight, segments, 1, true);
+    labelGeometry.translate(0, -taperHeight / 2, 0);
+
+    // Parte 1.2: Sección cónica superior (metal)
+    const coneGeometry = new THREE.CylinderGeometry(bodyTopRadius, canRadius, taperHeight, segments, 1, true);
+    coneGeometry.translate(0, bodyMainHeight / 2, 0);
+
+    // --- Suavizado de Normales en la Unión (Implementación Correcta) ---
+    const seamNormalY = taperHeight;
+    const seamNormalX = canRadius - bodyTopRadius;
+
+    const normalAttrCyl = labelGeometry.attributes.normal;
+    const posAttrCyl = labelGeometry.attributes.position;
+    const normalAttrCone = coneGeometry.attributes.normal;
+    const posAttrCone = coneGeometry.attributes.position;
+
+    // Suavizar normales del borde superior del cilindro
+    for (let i = 0; i < posAttrCyl.count; i++) {
+        const y = posAttrCyl.getY(i);
+        if (Math.abs(y - bodyMainHeight / 2) < 0.001) {
+            const x = posAttrCyl.getX(i);
+            const z = posAttrCyl.getZ(i);
+            const radialNormal = new THREE.Vector3(x, 0, z).normalize();
+            const smoothNormal = new THREE.Vector3(radialNormal.x * seamNormalY, seamNormalX, radialNormal.z * seamNormalY).normalize();
+            normalAttrCyl.setXYZ(i, smoothNormal.x, smoothNormal.y, smoothNormal.z);
+        }
+    }
+
+    // Suavizar normales del borde inferior del cono
+    for (let i = 0; i < posAttrCone.count; i++) {
+        const y = posAttrCone.getY(i);
+        if (Math.abs(y - (-taperHeight / 2)) < 0.001) {
+            const x = posAttrCone.getX(i);
+            const z = posAttrCone.getZ(i);
+            const radialNormal = new THREE.Vector3(x, 0, z).normalize();
+            const smoothNormal = new THREE.Vector3(radialNormal.x * seamNormalY, seamNormalX, radialNormal.z * seamNormalY).normalize();
+            normalAttrCone.setXYZ(i, smoothNormal.x, smoothNormal.y, smoothNormal.z);
+        }
+    }
+
+    normalAttrCyl.needsUpdate = true;
+    normalAttrCone.needsUpdate = true;
 
     
     // Cargar textura
@@ -303,6 +337,14 @@ function createCylinder() {
                 'https://threejs.org/examples/textures/cube/pisa/nz.png'
             ]);
 
+            // Material metálico para las partes sin etiqueta (ahora con reflejos)
+            const metalMaterial = new THREE.MeshStandardMaterial({
+                color: 0xb0b0b0,      // Color plateado
+                metalness: 0.95,
+                roughness: 0.15,
+                envMap: envMap        // <-- AÑADIDO: Reflejos para el metal
+            });
+
             // 2. Crear material con propiedades metálicas y mapa de entorno
             const material = new THREE.MeshStandardMaterial({
                 map: texture,       // La textura de tu etiqueta
@@ -327,33 +369,63 @@ function createCylinder() {
                 }
             );
             
-            // Asignar el material con la textura al cuerpo
-            const bodyMesh = new THREE.Mesh(bodyGeometry, material);
-            canGroup.add(bodyMesh);
+            // Asignar materiales a las dos partes del cuerpo
+            const labelMesh = new THREE.Mesh(labelGeometry, material); // Material con textura
+            const coneMesh = new THREE.Mesh(coneGeometry, metalMaterial); // Asignación inicial
 
-            // 2. Bordes superior e inferior (Torus)
-            const rimGeometry = new THREE.TorusGeometry(canRadius, 0.02, 16, CONFIG.cylinder.radialSegments);
-            const topRim = new THREE.Mesh(rimGeometry, metalMaterial);
-            topRim.position.y = canHeight / 2 - 0.025;
+            canGroup.add(labelMesh);
+            canGroup.add(coneMesh);
+
+            // Cargar la textura para la parte superior y aplicarla
+            textureLoader.load(CONFIG.texture.topTexturePath, (topTexture) => {
+                const topConeMaterial = metalMaterial.clone();
+                topConeMaterial.map = topTexture;
+                coneMesh.material = topConeMaterial; // Reemplazar el material del cono
+            });
+
+            // 2. Bordes superior e inferior (Torus) - Ajustados a la nueva forma
+            const topRimRadius = bodyTopRadius * 0.98;
+            const topRimGeometry = new THREE.TorusGeometry(topRimRadius, 0.015, 16, 64);
+            const topRim = new THREE.Mesh(topRimGeometry, metalMaterial);
+            topRim.position.y = canHeight / 2;
             topRim.rotation.x = Math.PI / 2;
             canGroup.add(topRim);
 
-            const bottomRim = new THREE.Mesh(rimGeometry, metalMaterial);
-            bottomRim.position.y = -(canHeight / 2 - 0.025);
+            const bottomRimRadius = canRadius * 0.98;
+            const bottomRimGeometry = new THREE.TorusGeometry(bottomRimRadius, 0.02, 16, 64);
+            const bottomRim = new THREE.Mesh(bottomRimGeometry, metalMaterial);
+            bottomRim.position.y = -canHeight / 2 + 0.01;
             bottomRim.rotation.x = Math.PI / 2;
             canGroup.add(bottomRim);
 
-            // 3. Tapas superior e inferior (Círculos)
-            const capGeometry = new THREE.CircleGeometry(canRadius * 0.95, CONFIG.cylinder.radialSegments);
-            const topCap = new THREE.Mesh(capGeometry, metalMaterial);
+            // 3. Tapa superior con forma (LatheGeometry) - Ajustada al nuevo radio
+            const topCapRadius = topRimRadius * 0.95;
+            const topPoints = [];
+            for (let i = 0; i <= 10; i++) {
+                const t = i / 10;
+                const y = Math.sin(t * Math.PI * 0.5) * 0.02 + Math.cos(t * Math.PI) * 0.01;
+                const x = t * topCapRadius;
+                topPoints.push(new THREE.Vector2(x, y));
+            }
+            const topCapGeometry = new THREE.LatheGeometry(topPoints, 32);
+            const topCap = new THREE.Mesh(topCapGeometry, metalMaterial);
             topCap.position.y = canHeight / 2;
-            topCap.rotation.x = -Math.PI / 2;
+            topCap.rotation.x = Math.PI; // Invertir para que apunte hacia arriba
             canGroup.add(topCap);
 
-            const bottomCap = new THREE.Mesh(capGeometry, metalMaterial);
-            bottomCap.position.y = -canHeight / 2;
-            bottomCap.rotation.x = Math.PI / 2;
-            canGroup.add(bottomCap);
+            // 4. Base de la lata con forma (LatheGeometry) - Ajustada al nuevo radio
+            const baseRadius = bottomRimRadius * 0.98;
+            const points = [];
+            for (let i = 0; i <= 10; i++) {
+                const t = i / 10;
+                const y = -0.005 - Math.sin(t * Math.PI) * 0.04;
+                const x = Math.cos(t * Math.PI / 2) * baseRadius;
+                points.push(new THREE.Vector2(x, y));
+            }
+            const baseGeometry = new THREE.LatheGeometry(points.reverse(), 32);
+            const bottomBase = new THREE.Mesh(baseGeometry, metalMaterial);
+            bottomBase.position.y = -canHeight / 2 + 0.01;
+            canGroup.add(bottomBase);
 
             // Asignar el grupo completo a la variable cylinder
             cylinder = canGroup;
